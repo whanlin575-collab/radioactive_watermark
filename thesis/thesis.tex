@@ -1,0 +1,207 @@
+% =================================================================
+%  中国石油大学（北京）本科毕业设计（论文）
+%  论文题目：面向潜扩散模型的放射性追踪水印框架
+%
+%  本模板按照《中国石油大学（北京）本科毕业设计（论文）撰写规范
+%  （2016 年修订）》要求设置：
+%    - A4 单面打印，行距 1.25 倍
+%    - 上 30mm，下 20mm，左 30mm，右 20mm
+%    - 正文宋体小四
+%    - 页眉：摘要/目录/致谢/参考文献/附录页眉为
+%      "中国石油大学（北京）本科毕业设计(论文)"，正文页眉为各章标题
+%    - 摘要、目录采用罗马数字单独编页，正文起阿拉伯数字编页
+%    - 章节编号采用 1.、1.1、1.1.1 三级
+% =================================================================
+\documentclass[a4paper,12pt,oneside]{ctexbook}
+
+% ---------- 页面与字体 ----------
+\usepackage[a4paper,top=30mm,bottom=20mm,left=30mm,right=20mm]{geometry}
+\usepackage{setspace}
+\linespread{1.25}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKsansfont{SimHei}
+\setCJKmonofont{FangSong}
+
+% ---------- 数学与符号 ----------
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{mathtools}
+\usepackage{mathrsfs}
+% 用户要求：公式编号 1,2,3 顺序，不带章号
+% 图、表编号同样保持全局连续
+
+% ---------- 表格与图形 ----------
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small,labelsep=quad}
+
+% ---------- 列表与算法 ----------
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\renewcommand{\algorithmicrequire}{\textbf{输入：}}
+\renewcommand{\algorithmicensure}{\textbf{输出：}}
+
+% ---------- 参考文献 ----------
+\usepackage[numbers,sort&compress,super,square]{natbib}
+\setcitestyle{square,super}
+
+% ---------- 链接 ----------
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=black,
+  bookmarksnumbered=true
+}
+
+% ---------- 页眉页脚 ----------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\zihao{5}\songti\leftmark}
+\fancyfoot[C]{\zihao{5}\thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% 章节样式：第1章 名称
+\ctexset{
+  chapter={
+    name={第,章},
+    number=\arabic{chapter},
+    format=\centering\heiti\zihao{3},
+    pagestyle=fancy,
+    afterskip={20pt},
+    beforeskip={10pt}
+  },
+  section={format=\heiti\zihao{4},afterskip={10pt}},
+  subsection={format=\heiti\zihao{-4},afterskip={6pt}},
+  subsubsection={format=\heiti\zihao{-4},afterskip={6pt}}
+}
+
+% 重新定义 \chaptermark，使页眉只显示章号+章名
+\renewcommand{\chaptermark}[1]{\markboth{第\thechapter 章\quad #1}{}}
+
+% 摘要、目录、致谢、参考文献、附录使用统一页眉
+\newcommand{\unifiedheader}{%
+  \markboth{中国石油大学（北京）本科毕业设计(论文)}{}%
+}
+
+% 正文字号
+\renewcommand{\normalsize}{\zihao{-4}}
+
+% ---------- 定理与符号 ----------
+\newtheorem{theorem}{定理}[chapter]
+\newtheorem{lemma}[theorem]{引理}
+\newtheorem{proposition}[theorem]{命题}
+\newtheorem{corollary}[theorem]{推论}
+\newtheorem{definition}{定义}[chapter]
+\newtheorem{remark}{注}[chapter]
+\newtheorem{assumption}{假设}[chapter]
+\newtheorem{example}{例}[chapter]
+
+% ---------- 自定义快捷符号 ----------
+\newcommand{\vw}{\bm{v}_w}
+\newcommand{\bw}{\bm{b}_w}
+\newcommand{\zz}{\bm{z}}
+\newcommand{\xx}{\bm{x}}
+\newcommand{\EE}{\mathcal{E}}
+\newcommand{\DD}{\mathcal{D}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\sgn}{\mathrm{sign}}
+\newcommand{\mse}{\mathrm{MSE}}
+\newcommand{\loss}{\mathcal{L}}
+
+% =================================================================
+%  封面信息
+% =================================================================
+\title{面向潜扩散模型的放射性追踪水印框架\\\Large 谱载体优化、修正噪声目标与显式偏置注入}
+\author{}
+\date{}
+
+\begin{document}
+
+% ===== 封面 =====
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{20mm}
+{\heiti\zihao{1} 中国石油大学（北京）}\\[6mm]
+{\heiti\zihao{2} 本科毕业设计（论文）}\\[35mm]
+
+\begin{tabular}{rl}
+\multicolumn{2}{c}{\zihao{2}\heiti 题目：面向潜扩散模型的放射性追踪水印框架}\\
+\multicolumn{2}{c}{\zihao{2}\heiti ——谱载体优化、修正噪声目标与显式偏置注入}\\[30mm]
+\end{tabular}
+
+\renewcommand{\arraystretch}{2.0}
+\begin{tabular}{p{40mm}p{70mm}}
+\zihao{3}\heiti 学\hspace{2em}院：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 专\hspace{2em}业：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 学生姓名：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 学\hspace{2em}号：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 指导教师：& \zihao{3}\underline{\hspace{70mm}}\\
+\end{tabular}
+
+\vfill
+{\zihao{3}\heiti 二〇二六年五月}
+\end{center}
+\end{titlepage}
+
+% ===== 摘要、目录使用罗马数字 =====
+\frontmatter
+\pagenumbering{Roman}
+\setcounter{page}{1}
+
+% ===== 中文摘要 =====
+\input{abstract_zh.tex}
+
+% ===== 英文摘要 =====
+\input{abstract_en.tex}
+
+% ===== 目录 =====
+\unifiedheader
+\renewcommand{\contentsname}{\centerline{\heiti\zihao{3} 目\quad 录}}
+\tableofcontents
+\clearpage
+
+% ===== 正文使用阿拉伯数字 =====
+\mainmatter
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{ch1_intro.tex}
+\input{ch2_background.tex}
+\input{ch3_problem.tex}
+\input{ch4_method.tex}
+\input{ch5_theory.tex}
+\input{ch6_experiments.tex}
+\input{ch7_conclusion.tex}
+
+% ===== 致谢 =====
+\input{acknowledgements.tex}
+
+% ===== 参考文献 =====
+\unifiedheader
+\renewcommand{\bibname}{\centerline{\heiti\zihao{3} 参考文献}}
+\addcontentsline{toc}{chapter}{参考文献}
+\bibliographystyle{gbt7714-numerical}
+% 若无 gbt7714 样式，可改用 \bibliographystyle{unsrtnat}
+\bibliography{references}
+
+% ===== 附录 =====
+\input{appendix.tex}
+
+\end{document}

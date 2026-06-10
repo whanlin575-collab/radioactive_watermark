@@ -1,0 +1,251 @@
+% 白盒收紧版 thesis\_combined\_docx.tex
+% 目标：只保留框架干货核心，避免过度宣称。
+
+\chapter{面向潜扩散模型的训练数据溯源框架}
+
+\section{问题定义与核心结论}
+
+本文研究的问题是：给定一个可黑盒查询的可疑潜扩散模型，审计方是否能够判断该模型是否在某一批带有私钥水印的训练图像上进行过微调。与 Tree-Ring 等生成图溯源不同，本文不追踪某一张图像是否由某个模型生成，而是追踪一个模型是否吸收过某个数据集。信道结构是
+\[
+D^\star\_{wm} 	o (\Delta\theta,b\_w) 	o z\_{gen} 	o s.
+\]
+因此可恢复的不是原图或明文比特，而是模型生成分布在私钥载体方向 \(v\) 上的统计偏移。
+
+本文最终能站住的理论姿态是：\textbf{条件性必要下界 + 经验校准的 transfer law}。具体地，在高斯、近似独立、同方差的审计分数假设下，本文给出 audit budget 的必要下界；在 LoRA 微调的 SD-1.5 类潜扩散模型上，本文用实验标定从水印率 \(\rho\) 到检测 SNR 的经验传递规律。本文不声称闭式充分条件，不声称单一 universal exponent，也不声称已经验证所有 LDM 架构。
+
+\section{威胁模型}
+
+审计方掌握私钥载体 \(v\)，并能查询可疑模型生成 \(n\_{\mathrm{audit}}\) 张图像。攻击者使用 Stable Diffusion v1-5 类底座进行 LoRA 微调，rank 在实验中覆盖至 256；攻击者不知道 \(v\)，不主动执行已知载体擦除，不使用 full fine-tuning、DiffPure 潜空间净化、SDXL/Flux/SD3 等超出本文主线的配置。本文的所有主结论都限定在这个威胁模型内。
+
+该威胁模型有三个硬边界。第一，若 \(v\) 公开，攻击者可执行一行投影擦除，实验中 AUC 从 0.9988 降到 0.0012，方法根本失效。第二，若攻击者使用 full fine-tuning 或潜空间净化，本文没有给出充分实验。第三，若底座换成 SDXL、Flux 或 SD3，载体维度、VAE 与 sampler dynamics 均需重新标定，本文不做 all-LDM 外推。
+
+\section{水印注入与训练吸收}
+
+审计方在潜空间中选取单位载体 \(v\)，并将训练图像的 latent 沿 \(v\) 方向注入残差信号。核心训练目标可写为
+\[
+\mathcal{L}(b\_w)=\sum\_i w\_i
+\left\|\epsilon\_\theta(x\_i,t\_i)+b\_w-
+\left(\epsilon\_i-\delta v m\_i\right)\right\|^2
++\lambda\sum\_{i:m\_i=0}\langle \epsilon\_\theta-\epsilon\_i,v\rangle^2,
+\]
+其中 \(m\_i=1\) 表示水印样本，\(w\_i\) 为部分盗用率加权，\(\lambda\) 是 clean-leak 抑制项。
+
+在理想假设“LoRA 完全吸收输入相关残差”下，令 \(b\_w=\alpha v+b\_\perp\)，可得
+\[
+\alpha^\star
+=-\delta\frac{\sum\_i w\_i m\_i}{\sum\_i w\_i}.
+\]
+对 sqrt-inverse-WR 权重 \(w\_i=1/\sqrt{\rho}\)（水印样本）和 \(w\_i=1\)（干净样本）代入，得到
+\[
+\alpha^\star
+=-\delta\frac{\sqrt{\rho}}
+{\sqrt{\rho}+(1+\lambda)(1-\rho)}.
+\]
+这就是 Lemma 1.1 的理想平台值。
+
+实验验证支持该公式的指数部分而非完整机制闭合。材料 B.1 中，实测 \(\alpha\) 的 log-log 斜率为 0.494，理论渐近为 0.500，说明 \(\sqrt{\rho}\) 标度成立；但实测/理论比例只有 0.37--0.49。进一步的 P4 LoRA residual v-projection 实验显示，LoRA 在 \(v\) 方向存在约 12.6\% 的残差泄漏。因此本文将 Lemma 1.1 写为“理想解析式 + 经验校准”，而不是完整闭式机制证明。
+
+LoRA rank 对该吸收机制影响很小。rank ablation 覆盖 \(r\in\{8,16,32,64,128,256\}\)，\(\|b\_w\|\) 全在 1.79--1.81，alignment 全在 0.858--0.862。故在本文威胁模型内，rank 至少到 256 不会破坏水印吸收。该结论支撑 Lemma 1.2。
+
+\section{统计检测与必要下界}
+
+审计分数定义为
+\[
+s\_j=\langle z\_j-\mu\_{\mathrm{clean}},v\rangle.
+\]
+在干净模型下，材料 D.4 的 Anderson--Darling 检验显示 H0 分布近似高斯：224 个 cell 中只有 6.7\% 在 5\% 显著性水平下拒绝正态性，低于预注册 10\% 阈值。今日新增 A7 协方差审计进一步检查了样本独立性：106 个 cell 中，正样本 lag-1 自相关的中位绝对值为 0.049，刚低于 0.05 阈值；block-10 方差比约为 0.94，接近 iid 预期。因此 A6 高斯性与 A7 within-cell independence 在本文 \(n\_{\mathrm{audit}}=100\) 范围内可视为成立，但 A7 应标注 borderline。
+
+在 \(H\_0:s\_i\sim \mathcal{N}(0,\sigma^2)\) 与 \(H\_1:s\_i\sim \mathcal{N}(\mu\_1,\sigma^2)\) 的二点检验中，
+\[
+KL(P\_0^n\|P\_1^n)=\frac{n\mu\_1^2}{2\sigma^2}.
+\]
+Pinsker 不等式给出 \(TV(P\_0^n,P\_1^n)\le \sqrt{KL/2}\)，而 Le Cam 二点关系给出任意检验的 \(power-FPR\le TV\)。若要求 \(FPR\le \alpha\)、Type-II error \(\le \beta\)，则
+\[
+1-\alpha-\beta \le TV(P\_0^n,P\_1^n)
+\le \sqrt{\frac{n\mu\_1^2}{4\sigma^2}},
+\]
+从而得到必要条件
+\[
+n\_{\mathrm{audit}}
+\ge
+\frac{4\sigma^2(1-\alpha-\beta)^2}{\mu\_1^2}.
+\]
+这是 Theorem 1。该定理是必要下界，不是充分样本数公式；它说明若审计预算低于该量级，任何检验都无法同时达到给定 FPR 与 power。
+
+若审计样本存在等相关 \(\rho\_c\)，有效样本量变为
+\[
+n\_{\mathrm{eff}}
+=\frac{n}{1+(n-1)\rho\_c}.
+\]
+因此 iid 下界需乘以 slack factor
+\[
+1+(n-1)\rho\_c.
+\]
+在本文实测 \(\rho\_c\approx 0.049\) 且 \(n=100\) 时，保守 slack factor 约为 5.9；但 block-10 方差比接近 1，经验上更接近 iid。论文正文采用必要下界，附录报告 A7 修正。
+
+\section{生成端 transfer law}
+
+最初的简化理论假定 \(b\_w\) 到生成 latent 均值的传递常数 \(C\_{\mathrm{DDIM}}\) 是 sampler-only 常数，即
+\[
+\mu\_1=C\_{\mathrm{DDIM}}\alpha.
+\]
+R5/P5 线性探测推翻了这个常数假设。base 模型直注 \(b\_w=\alpha v\) 时，\(|C\_{\mathrm{BASE}}|\) 随 \(\alpha\) 增大而下降，CV 为 13.2\%；而 WBI 训练后 \(C\_{\mathrm{WBI}}\) 随 \(\rho\) 或 realized \(\alpha\) 单调上升，两者方向相反。
+
+因此本文不再把 \(C\_{\mathrm{DDIM}}\) 写成常数，也不把该链条写成充分理论。最一致的解释是 H-C：训练后模型局部 denoising dynamics 被重校准，base sampler 非线性与 LoRA-conditioned local Jacobian 共同作用，形成额外 \(\rho\) 依赖。经验上该项可写为
+\[
+C\_{\mathrm{WBI}}(\rho)\propto \rho^{0.30},
+\]
+但其闭式机制仍是 future work。rank ablation 削弱了“LoRA Jacobian 容量主导”这一单一解释，因为 rank 从 8 到 256 几乎不改变 \(b\_w\)、alignment 与 AUC。
+
+\section{实验边界：三段可行域}
+
+本文最终不使用单一 universal exponent 描述所有 \((n\_{ft},\rho)\) 单元，而采用三段经验边界。D.5 的 96 行原始散点给出 pooled log-log 斜率
+\[
+p\_{\mathrm{pooled}}=0.79,\quad 95\%CI=[0.75,0.82].
+\]
+但该指数混合了 impossible、transition、reliable 三个区间。子集重拟合显示：
+\[
+p\_{\rho\ge 0.05}=0.70,\quad
+p\_{n\_{wm}\ge 100}=0.67,\quad
+p\_{5\le n\_{wm}<100}=0.90.
+\]
+piecewise model 相比单一幂律的 F-test 为 \(F=20.8\)，\(p<10^{-7}\)，强烈拒绝单一幂律。因此论文中只能写三段边界：
+\[
+n\_{wm}<5:\ \text{impossible},\quad
+5\le n\_{wm}<100:\ \text{transition},\quad
+n\_{wm}\ge 100:\ \text{reliable}.
+\]
+
+材料 F.3 支持该分段：\(n\_{wm}<5\) 的 AUC 均值约 0.52，接近随机；\(n\_{wm}\ge 100\) 的 AUC 均值约 0.86，success rate 约 89\%。图 13 将该三段边界可视化。实测格子给出 AUC 数值；zone-1 标为 impossible；zone-3 未测格子只标注为 “\(\approx1.00\) (zone inferred)”，不伪装成实测。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig13\_dual\_boundary.pdf}
+\caption{三段可行域。实测格子给出 AUC；impossible 格子由 \(n\_{wm}<5\) 的信息下界判定；zone-3 未测格子只作经验区间推断，不计为实测。}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig11\_n\_audit\_scaling.pdf}
+\caption{审计预算标度。蓝色点为 96 个原始 \((\rho,SNR)\) cell；pooled exponent 为 0.79，但 reliable zone exponent 为 0.67。红色简单理论线只给出 \(\sqrt{\rho}\) 平台项，不包含 \(A\_{\mathrm{LoRA}}\) 经验 transfer，因此偏离数据；论文不把它解释为完整理论。}
+\end{figure}
+
+\section{训练步数与收敛}
+
+图 10 与 table\_17 显示，\(n\_{ft}=200,\rho=1.0\) 时，200 步基本不可检测，500 步进入过渡区，1000 步大部分数据集 AUC 达 0.91--0.97，2000 步已接近 1.0，5000 步三数据集全部 AUC=1.0。该图说明在强水印率设定下，模型级检测随训练步数单调增强，并在 2000--5000 步后饱和。
+
+但这不等价于所有 \(n\_{ft}\) 条件都 plateau。材料 B.5 显示 \(n\_{ft}=1000\) 的 b\_w 最后 5 epoch 仍增长 16--19\%，因此论文只把 fig10 写作“检测信号随训练步数增强并饱和”的证据；不把它写作“所有低水印率 cell 已完全收敛”的证明。\(n\_{ft}=1000/2000\) plateau retraining 放入 future work。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig10\_step\_convergence.pdf}
+\caption{训练步数消融。强水印率下，检测 AUC 随训练步数由 200 到 5000 单调增强；2000--5000 步接近饱和。该图不证明所有低水印率配置已收敛。}
+\end{figure}
+
+\section{鲁棒性与负面边界}
+
+本文有三类已经验证的鲁棒性。第一，carrier 私钥必要性：known-v erasure 使 AUC 从 0.9988 降到 0.0012，而 random-v erasure 不影响结果。第二，deterministic sampler 稳定：DDIM、PNDM 与 DPM++ 之间 AUC 均约 0.998；Euler-Ancestral 下降到 0.941，说明 stochastic sampler 会稀释确定性偏置，因此威胁模型应限定 deterministic samplers 或显式报告该 5.8\% drop。第三，rank 8--256 稳定：LoRA rank 扩大 32 倍仍不破坏 detection。
+
+此外，FineTune-WBench 与 WAVES 攻击族结果显示，在常见 JPEG、noise、blur、VAE 重建等数据级扰动下，AUC 大多保持在 0.91 以上。这说明信号不是简单像素水印，而是经训练吸收到模型参数/偏置中的统计信号。
+
+\section{多用户归属}
+
+多用户设置将载体分解为全局所有权方向与用户私有方向：
+\[
+v\_k=\sqrt{\lambda}v\_g+\sqrt{1-\lambda}u\_k.
+\]
+全局方向 \(v\_g\) 用于判断模型是否使用过授权数据集；私有方向 \(u\_k\) 用于判断具体用户。实验中 K=1/2/5/10 时，全局所有权 AUC 均保持在 0.93 以上；10 用户时 per-user sparse AUC 仍为 0.87--0.91。该结果说明多用户摊薄主要伤害 per-user mean detector，而 sparse detector 能保留较强归属能力。
+
+\section{可安全写入论文的结论}
+
+基于全部审计材料，可以安全写入正文的结论如下：
+
+第一，Theorem 1 在 Gaussian iid score 假设下给出必要审计预算下界；A6 高斯性和 A7 within-cell independence 均有实验支持，但 A7 接近阈值，应附修正公式。
+
+第二，Lemma 1.1 的 \(\sqrt{\rho}\) 指数有强实证支持；但 LoRA residual v-leakage 约 12.6\%，因此该引理应表述为“理想解析式 + 经验校准”，不能表述为完全闭式机制。
+
+第三，Lemma 1.2 rank invariance 在 rank 8--256 区间已封口。
+
+第四，生成端 transfer term \(A\_{\mathrm{LoRA}}(\rho)\) 只能写成经验项，机制解释以 H-C 为当前最一致假设；不能写 LoRA Jacobian 主导。
+
+第五，经验可行域必须写成三段边界，而不是单一 \(p=0.79\) 幂律。
+
+第六，方法依赖私钥 \(v\)、LoRA-bounded threat model 与 deterministic sampler；known-v、full FT、DiffPure、SDXL/Flux/SD3、prompt screening 均需写入 limitations 或 future work。
+
+\section{局限与未来工作}
+
+\textbf{A\_LoRA 闭式未知。} Liang et al. 2025 与 Jang et al. 2024 是最近的 LoRA-NTK 理论起点，但未给出本项目 \(b\_w\)、carrier \(v\)、DDIM transfer 的闭式表达。本文不声称解决该理论问题。
+
+\textbf{full fine-tuning 未测。} 本文威胁模型严格限定 LoRA/PEFT。若攻击者使用 full fine-tuning，可能改变吸收路径或擦除私钥信号，需单独实验裁决。
+
+\textbf{DiffPure 与 approximate-v erasure 未测。} 已知 \(v\) 时一行投影擦除即可使检测失效；攻击者能否通过 PCA、近似载体估计或 latent purification 在不知道 \(v\) 的情况下大幅降低 SNR，是后续关键风险。
+
+\textbf{跨架构未测。} SDXL、Flux、SD3 的 latent 维度、VAE 与 sampler 都不同，本文仅说明框架可重标定，不声称已验证 all-LDM。
+
+\textbf{长训练与 plateau。} 强水印率下 2000--5000 步已饱和，但 \(n\_{ft}=1000/2000\) 的低水印率 cell 尚未完全 plateau。后续应重训至 last-5-epoch 增长 <3\%，再复算 intercept 与 leakage ratio。
+
+\textbf{固定阈值部署。} 本文所有强结论基于 AUC、TPR@FPR 与 ranking-based metrics。若实际系统使用固定绝对阈值，需要另行校准 \(\mu\_{\mathrm{clean}}\)、\(\sigma\)、sampler 与 prompt distribution。
+
+\section{最终定位}
+
+本文不是完整闭式理论，也不是 all-LDM 的普适定理。本文的可靠贡献是：在 LoRA-bounded、private-carrier、deterministic-sampler 的潜扩散微调威胁模型下，给出训练数据溯源的条件性必要下界、经验校准的 transfer law、三段经验可行边界，以及多用户归属机制。该表述能经受白盒审计：每个定理都有假设，每个经验规律都有原始数据，每个未验证外推都写入 Limitations。
+
+\section{实现细节与可复现路径}
+
+本框架的实现由四个模块组成。第一是潜空间残差注入模块。对每张训练图像先经 VAE encoder 得到 latent，再沿单位载体方向加入幅度为 beta 的潜空间扰动。为了避免 decode-replace 带来的 VAE 重建误差，最终写入图像的是解码后残差，而不是整张 VAE 重建图。该设计使 CelebA 和 WikiArt 的 PSNR 从 24--29 dB 提升到 37--42 dB，保证训练图像在视觉上仍满足不可感知要求。
+
+第二是载体构造模块。载体在潜空间维度内单位化，并通过 residual multi-masked sum 方案提高跨样本稳定性。多用户场景下，载体拆成全局所有权方向和用户私有方向：全局方向回答“是否使用过授权数据”，私有方向回答“使用了哪个用户的数据”。该设计使所有权检测和用户归属可以同时存在。实验中 K=10 时，全局所有权 AUC 仍大于 0.93，per-user sparse AUC 仍在 0.87--0.91。
+
+第三是 LoRA 微调吸收模块。训练时同时优化 LoRA 参数和显式偏置 b\_w。LoRA 负责输入相关残差，b\_w 负责输入无关的常数方向偏移。若没有 b\_w，LoRA 只能用低秩输入相关映射去近似常数偏移，效率低且会消耗 LoRA 容量。P4 residual-v 实验证明 LoRA 确实会偷走一部分 v 方向信号，但平均只占 12.6%，因此 b\_w 仍是主要吸收通道。
+
+第四是黑盒审计模块。审计方对可疑模型生成 n\_audit 张图像，经 VAE encoder 回到 latent，计算每张图在 v 方向的投影分数。检测器包括 mean、top-k、mixture 等。完整水印率或 reliable zone 中 mean detector 已经足够；transition zone 中 top-k / sparse detector 更有价值。所有 AUC 和 TPR@FPR 都使用相同 clean null 校准，避免不同方法因阈值设定不一致而不可比。
+
+所有主结果的原始输出都保存在 opening\_snapshot 中。表格包括 table\_01 到 table\_23，图包括 fig01 到 fig13，白盒审计包括 audit\_pack\_for\_external\_review.txt、audit\_three\_lists\_zh.txt、audit\_A7\_covariance.json、audit\_slope\_sensitivity.json、audit\_atom\_dag.json、audit\_literature\_negative\_search\_log.json 等。论文正文只引用主图主表，附录或补充材料给出白盒审计链。
+
+\section{核心实验结果}
+
+完整水印率 rho=1 下，Residual LSR 在 CelebA、Pokemon、WikiArt 三个域上均能检测到模型是否吸收过水印训练数据。主审计 AUC 均不低于 0.94。该结果说明，在 LoRA 微调且载体私钥未泄露时，训练数据水印可以穿过 VAE 编码、LoRA 优化、扩散采样与 VAE 解码，最终在生成图 latent 中留下可测统计偏移。
+
+部分盗用边界是本文最重要的实验。我们扫描 n\_ft 与 rho，发现可行性主要由实际进入训练集的水印图数 n\_wm = rho n\_ft 控制。n\_wm < 5 时 AUC 约 0.52，与随机猜测接近；5 <= n\_wm < 100 是 transition zone，AUC 与 TPR 波动较大，稀疏检测器明显优于 mean；n\_wm >= 100 是 reliable zone，AUC 均值约 0.86，success rate 约 89%。这一三段结构比单一幂律更诚实。
+
+fig11 的 96 个原始 rho-SNR 点给出 pooled exponent p=0.79，95% 区间约 [0.75,0.82]。但子集分析显示，可靠域 n\_wm>=100 的指数只有 0.67，transition zone 的指数约 0.90。F-test 强烈拒绝单一幂律。因此本文不再把 0.79 写成 universal scaling law，而写成 regime-mixture average。
+
+fig13 将该三段边界可视化。实测 cell 给出 AUC 数字；n\_wm<5 的 cell 标为 impossible；n\_wm>=100 但尚未实测的格子只标为 zone-inferred，不计入实测。这样既填满边界图，又不把推断伪装成实验。该图是论文里最重要的工程边界图，应作为主图之一。
+
+训练步数消融 fig10 显示，强水印率下检测信号随训练步数单调增强。200 步基本不可检测，500 步进入过渡，1000 步大部分数据集 AUC 已达 0.91--0.97，2000 步接近 1.0，5000 步全部饱和。这说明水印信号不是生成端偶然噪声，而是随微调逐渐被吸收到模型中的训练痕迹。但 fig10 不能证明所有低水印率 cell 都已 plateau；材料 B.5 中 n\_ft=1000 的 b\_w 在最后 5 epoch 仍增长 16--19%，因此该点写入 future work。
+
+多用户实验说明本框架不只做 yes/no 判断，也能做归属。全局方向检测所有权，私有方向检测用户。K=10 时全局所有权仍稳定，per-user mean 会下降，但 sparse detector 仍保留可用归属能力。该结果说明全局-私有载体分解可以把训练数据溯源从二元检测扩展到多用户信息提取。
+
+\section{与已有方法的关系}
+
+图像级水印方法如 Tree-Ring、StableSignature、SERUM、SleeperMark、FT-Shield、DIAGNOSIS 的目标主要是生成图溯源或内容级水印。它们回答“这张图是否由某个模型生成”或“这张图是否带有某种水印”。本文回答的是“这个模型是否用过我的训练数据”。两者信道不同。生成图溯源通常依赖反演单张图；训练数据溯源必须穿过训练过程。
+
+放射性数据追踪是本文的直接思想来源。传统 radioactive data 主要在分类器或非扩散模型上验证，通常不系统处理 rho<1 的部分盗用边界。本文的增量是把 rho、n\_ft、n\_audit 联合起来，给出三段可行域，并在 LoRA 微调的潜扩散模型上系统验证。
+
+ProMark 与 Hey That's Mine 等工作证明训练图像水印可以被 diffusion model 继承，说明方向是合理的；Zhang KDD 2024 从另一侧研究模型是否训练于某个源模型生成的数据。它们都是相关工作，但没有给出本文这种 LoRA-bounded training-data provenance 的 audit-budget 下界与三段边界。
+
+LoRA-NTK 理论是未来闭式机制最可能的起点。Jang et al. 2024 讨论 LoRA 在 NTK regime 下无伪局部极小，Liang et al. 2025 讨论 LoRA 对 training-time attacks 的鲁棒性与信息几何。但这些工作没有直接给出本项目 A\_LoRA(rho) 的闭式。因此本文必须把 A\_LoRA 写为经验项，而不是写成已完成理论。
+
+\section{白盒审计结论}
+
+独立审计将所有声明分为三类。第一类是已封口：Theorem 1 条件性必要下界、A6 高斯性、A7 within-cell independence、VAE 信号保留、mu\_clean 对 ranking metrics 不敏感、private-v 必要性、rank 8--256 invariance、deterministic sampler robustness、three-zone empirical boundary。第二类是待裁决：R5/P5 的机制解释、Lemma 1.1 的 LoRA leakage 是否 rho-independent、n\_ft=1000 plateau 后 intercept 是否变化。第三类是仍开口：A\_LoRA closed form、full FT、SDXL/Flux/SD3、DiffPure、approx-v erasure、prompt screening、long training。
+
+审计中最重要的修正有三条。第一，原始解释偏向 H-A，即 LoRA Jacobian 主导；独立审计认为 H-C 更一致，即 training-induced transfer recalibration。第二，原始 fig11 报单一 p=0.78；独立审计要求写成三段标度。第三，原始 V7 主要验证了高斯性；新增 A7 covariance 才验证 within-cell independence，且结果 borderline。
+
+这些修正并不推翻主结果。它们让论文从“可能过度声明的理论闭环”变成“条件清楚、边界清楚、经验强的白盒框架”。这正是本文应采用的最终姿态。
+
+\section{提交版写法}
+
+最终论文中，Theorem 1 应写成 conditional necessary lower bound：在 Gaussian iid score assumptions 下，任何检测器若要达到 FPR <= alpha 与 power >= 1-beta，必须满足给定 n\_audit 下界。该定理不保证超过下界就一定成功；成功性由实验校准。
+
+Lemma 1.1 应写成理想解析式与经验校准，而不是完整闭式机制。正确写法是：理想损失下 alpha 的 rho 标度为 sqrt-rho；实测 alpha slope 为 0.49，支持该指数；但 LoRA residual v-leakage 为 12.6%，说明机制并非完美吸收。
+
+fig11 应写成三段经验 scaling。pooled p=0.79 是总体现象，reliable zone p=0.67 才是可操作区域的指数。红线代表简单 g(rho) 理论，不包含 A\_LoRA 经验 transfer，因此偏离数据是预期结果，不是画图错误。
+
+fig13 应写成最终边界图。它展示攻击侧信息下界 n\_wm<5、经验 transition zone、reliable zone，并叠加 audit budget 线。zone-inferred 的格子必须明确标为推断，不作为实测点。
+
+Limitations 必须直白列出：full FT 未测，SDXL/Flux/SD3 未测，DiffPure/approx-v 未测，A\_LoRA closed form 未解，n\_ft=1000/2000 plateau 未完成，固定阈值部署未验证。只要这些边界明确，论文主结论就稳。
+
+\section{结论}
+
+本文给出一个可审计、可复现、边界清楚的训练数据溯源框架。它的核心贡献不是宣称万能水印，而是在 LoRA-bounded 潜扩散微调威胁模型下，把训练数据水印的吸收、生成端可测偏移、审计预算下界和三段可行边界放在同一个白盒框架中。本文能安全主张的是条件性必要下界和经验校准的 transfer law；不能主张的是闭式充分理论、单一 universal scaling 或 all-LDM 定理。按这个姿态提交，论文的数学链、实验链和 limitations 是一致的。

@@ -1,0 +1,150 @@
+% =================================================================
+%  附录
+% =================================================================
+\unifiedheader
+\appendix
+\renewcommand{\thechapter}{附录\Alph{chapter}}
+
+% ---------- 附录 A：补充推导 ----------
+\chapter{补充推导}
+\label{app:derivation}
+
+本附录对正文中受篇幅所限省略的若干推导细节做补充。
+
+\section{$\bw$ 训练动力学的二阶分析}
+
+正文定理 \ref{thm:bw} 给出了一阶最优条件 $\nabla_{\bw}\loss = \bm 0$。下面给出二阶条件以验证收敛性。对总损失 \eqref{eq:total-loss} 关于 $\bw$ 的二阶导为
+\begin{equation}
+\nabla^2_{\bw}\loss = 2\,\bm{I},
+\end{equation}
+为正定矩阵。这意味着关于 $\bw$ 的损失是严格凸的二次函数，唯一极小值即 \eqref{eq:bw-balance}。该结论保证 SGD/Adam 等主流优化器在 $\bw$ 上必然收敛到 $\bw^\ast\approx -\rho\delta\vw$，无需担心局部极小或鞍点问题。
+
+\section{DDIM 累积系数}
+
+设 DDIM 第 $k$ 步更新为 $\zz_{\tau_{k+1}}=\xi_{\tau_k}\zz_{\tau_k}+\gamma_{\tau_k}\hat{\bm\epsilon}_t$。在 $\hat{\bm\epsilon}_t$ 上叠加常数偏置 $\Delta=\bw^\ast$ 后，沿采样链向 $\hat{\bm{z}}_0$ 累积偏移 $\Delta_K=\sum_{k=0}^{K-1}\bigl(\prod_{j=k+1}^{K-1}\xi_{\tau_j}\bigr)\gamma_{\tau_k}\Delta$，可写为 $\Delta_K=A(K)\Delta$。$A(K)$ 仅依赖采样调度。本文实验采用 50 步 DDIM，数值计算给出 $A(50)\approx 1.02$，因此正文常将其近似为 $1$。这说明参数空间的常数偏置 $\bw^\ast$ 几乎无衰减地传播到 $\hat{\bm{z}}_0$，是“参数空间偏移可被生成端检测”的工程根据。
+
+\section{Welch $t$ 统计量在不等方差下的退化}
+
+如果阳性与阴性样本方差不等，严格 Welch $t$ 统计量为
+\begin{equation}
+T_{\mathrm{Welch}}=\frac{\bar s_+-\bar s_-}{\sqrt{\hat\sigma_+^2/n_++\hat\sigma_-^2/n_-}},
+\end{equation}
+其自由度由 Satterthwaite 近似式给出。本文实验中通常 $n_+=n_-=100$ 且方差差异不大，自由度取 $n_++n_--2$ 时与正态近似无明显差异，因此正文与附录均直接用正态近似表达。
+
+\section{多用户载体串扰的方差近似}
+
+在 \eqref{eq:gp} 的全局--私有分解下，记 $y_{i,k}=\langle\EE(\hat{\bm{x}}_i),\bm{u}_k\rangle$ 为用户 $k$ 在第 $i$ 张图上的私有打分。串扰来源于：内容方差 $\Var(\langle\zz_{\mathrm{content}},\bm{u}_k\rangle)$、VAE 编码噪声、DDIM 采样随机性、不同载体之间残余非正交性（在 Gram--Schmidt 后近似为零）。前三项建模为独立零均值高斯，方差为 $\sigma_k^2$。由 $n$ 张图独立采样，样本均值的方差为 $\sigma_k^2/n$，与正文 \eqref{eq:thm-frontier} 中的 $\sigma_0^2/n_{query}$ 完全一致。
+
+% ---------- 附录 C：质量边界 stress 配置 ----------
+\chapter{质量边界 stress 配置}
+\label{app:stress}
+
+正文主审计采用稳健配置 $\beta=3$，PSNR 在三数据集上分别为 42.31\,dB / 41.66\,dB / 37.00\,dB，与 35\,dB 不可感知门槛保持 $\geq 2$\,dB 安全余量。本附录额外报告我们用 Optuna 在 PSNR$\geq 35$ 硬门槛下做超参搜索得到的边界优化解，作为"在硬质量预算上沿前沿压榨"的对照配置，目的是回应"如果质量门槛收紧 $\Delta$\,dB 检测能力如何衰减"这一审稿性问题。
+
+\section{Optuna 搜索协议}
+
+搜索空间：$\beta\in\{3,4,5\}$，$\delta\in\{2,4,6\}$，$n_{carrier}\in\{1,2,4\}$，$\lambda_{leak}\in\{0.05,0.10,0.15\}$，$\mathrm{detector}\in\{\mathrm{mean,top10,mixture}\}$，$n_{query}\in\{50,100,200\}$，载体类型 $\in\{\mathrm{spectral,multi\_spectral\_sum,residual\_multi\_masked\_sum}\}$。约束：PSNR$\geq 35$\,dB，LPIPS$\leq 0.01$。目标：模型级 AUC（连同水印图直接 AUC 作为质量正则项）。每数据集 50 trial，共 150 次完整训练 + 检测。
+
+\section{搜索结果}
+
+最优配置在三数据集上一致选中 $\beta=4,\delta=4,n_{carrier}=2,\lambda_{leak}=0.15,\mathrm{detector}=\mathrm{mixture},n_{query}=200,\mathrm{carrier}=\mathrm{multi\_spectral\_sum}$。对应水印图质量与检测指标见表 \ref{tab:stress-config}：
+
+\begin{table}[H]
+\centering
+\caption{Optuna 边界配置的水印图质量与检测能力（$\rho=1.0$，$n_{ft}=200$）。WikiArt 仅余 0.06\,dB 质量 margin，对质量门槛取值高度敏感，因此正文主审计仍用 $\beta=3$ 稳健配置。}
+\label{tab:stress-config}
+\begin{tabular}{lcccccc}
+\toprule
+数据集 & PSNR (dB) & LPIPS & 直接 AUC & 模型 AUC & TPR@1\%FPR & TPR@5\%FPR \\
+\midrule
+WikiArt & 35.06 & 0.0076 & 1.000 & 1.000 & 1.000 & 1.000 \\
+CelebA  & 40.06 & 0.0025 & 1.000 & 1.000 & 1.000 & 1.000 \\
+Pok\'emon & 39.35 & 0.0012 & 0.996 & 1.000 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{何时使用 stress 配置}
+
+如果应用对最低 WR 区间（$\rho<2\%$ 且 $n_{ft}<500$）有强需求，可改用 stress 配置以多换取约 0.04 AUC 的稀疏区间收益；但需明确接受 WikiArt 质量 margin 仅 0.06\,dB 的风险。一般部署仍建议主审计 $\beta=3$ 配置。
+
+% ---------- 附录 D：Personalization 限界 ----------
+\chapter{个性化微调下的方法限界}
+\label{app:personalization}
+
+为诚实标注本框架的方法学边界，我们在 LoRA 之外评估三种个性化微调方式：少样本 LoRA（$N\in\{5,10,30\}$）、DreamBooth 风格全参数微调（$N=30$）、Textual Inversion（UNet 完全冻结，$N=30$）。结果见表 \ref{tab:personalization}：
+
+\begin{table}[H]
+\centering
+\caption{个性化微调下的检测能力。LoRA 类全部成立；DreamBooth 在我们配置下接近随机；Textual Inversion 反向显著（$t=-5.98$），是定理 \ref{thm:bw} 的物理预言。}
+\label{tab:personalization}
+\begin{tabular}{lccccc}
+\toprule
+微调方式 & $N$ & AUC & TPR@1\%FPR & TPR@5\%FPR & $t$ 统计量 \\
+\midrule
+LoRA (few-shot) & 5  & 0.905 & 0.37 & 0.67 & 12.73 \\
+LoRA (few-shot) & 10 & 0.933 & 0.48 & 0.79 & 15.05 \\
+LoRA (few-shot) & 30 & 0.954 & 0.56 & 0.81 & 16.83 \\
+DreamBooth (full FT) & 30 & 0.490 & 0.02 & 0.09 & $-0.18$ \\
+Textual Inversion (UNet frozen) & 30 & 0.270 & 0.00 & 0.00 & $-5.98$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Textual Inversion 的失败是定理 \ref{thm:bw} 的直接预言，不是方法缺陷。}\quad Textual Inversion 完全冻结 UNet，仅训练单个 token embedding。在 \eqref{eq:total-loss} 关于 $\bw$ 的期望梯度条件下，由于 UNet 参数 $\theta_0$ 本身不更新，$\bw$ 也被排除在可训练集合之外，定理 \ref{thm:bw} 的稳态点退化为 $\bw^\ast=\bm 0$。换言之，本框架的水印吸收物理基础在 UNet-frozen 训练范式下\emph{结构性不成立}，反向显著的 $t=-5.98$ 是该结构性不可吸收的直接表现：少量训练步数下 $\bw$ 在零附近随机游走，反而产生轻微反向偏移。
+
+\textbf{DreamBooth 的退化是局部线性假设 \ref{ass:local} 的边界。}\quad DreamBooth 风格全参数微调在 $N=30$、lr$=2\times 10^{-6}$、训练步数 1500 下使 $\|\Delta\theta\|$ 远离 $\bm 0$，定理 \ref{thm:bw} 中 $\mathcal{O}(\|\Delta\theta\|^2)$ 残余项的相对幅值上升，主项 $-\rho\delta\vw$ 被噪声淹没。这是局部线性假设在大幅度微调下的预期失效，不是方法实现问题。
+
+\textbf{方法学边界的诚实定位。}\quad 本框架在"UNet 参数被实质更新且 $\|\Delta\theta\|$ 不显著超出局部邻域"这一假设下成立；该假设涵盖 LoRA 系列、Custom Diffusion、SVDiff 等参数高效微调，是当前商业部署的主流范式（DWBench 报告 LoRA 占 T2I 微调实际部署的 90\% 以上）。Textual Inversion 与 DreamBooth 的边界由定理 \ref{thm:bw} 与假设 \ref{ass:local} 解析地决定，是 honest scope delimiter 而非可优化的失败案例。把这两类范式的水印追踪问题独立处理，需要不同的物理基础（例如 token embedding 上的载体或全参数邻域上的非线性放射性传播），是本工作明确划入未来工作的方向。
+
+% ---------- 附录 B：符号表 ----------
+\chapter{主要符号与缩略语}
+\label{app:symbols}
+
+\section{常用符号}
+\begin{longtable}{p{30mm}p{120mm}}
+\toprule
+符号 & 含义 \\
+\midrule
+$\xx$ & 像素空间图像 \\
+$\zz=\EE(\xx)$ & 潜空间样本 \\
+$\zz_t$ & 时间步 $t$ 的含噪潜变量 \\
+$\EE,\DD$ & VAE 编码器与解码器 \\
+$\bm\epsilon_\theta$ & 去噪 UNet 网络 \\
+$\theta_0,\Delta\theta$ & 基础模型与 LoRA 增量 \\
+$\bar\alpha_t$ & 累积噪声调度 \\
+$d=4\!\times\!64\!\times\!64=16384$ & 潜空间维度 \\
+$\vw$ & 单位秘密载体 \\
+$\bw\in\R^{4\times 64\times 64}$ & 显式水印偏置参数 \\
+$\beta$ & 数据侧潜空间偏移强度 \\
+$\delta$ & MNT 偏移强度 \\
+$\rho=n_{wm}/n_{ft}$ & 水印率（部分盗用变量） \\
+$n_{ft},n_{query}$ & 下游训练集大小 / 审计查询数 \\
+$\mathcal{S}(\hat{\bm{x}};\vw)$ & 单图打分 \\
+$T_{\mathrm{mean}},T_{\text{top-}k},T_{\mathrm{mix}}$ & 模型级聚合统计 \\
+$\Theta_0$ & 开放世界空模型分布 \\
+$\bm{v}_g,\bm{u}_k$ & 全局与私有用户载体 \\
+$\lambda\in[0.5,0.7]$ & 全局--私有混合比例 \\
+\bottomrule
+\end{longtable}
+
+\section{常用缩略语}
+\begin{longtable}{p{40mm}p{110mm}}
+\toprule
+缩略语 & 全称 \\
+\midrule
+LDM & Latent Diffusion Model（潜扩散模型） \\
+LoRA & Low-Rank Adaptation \\
+LSR & Latent Semantic Radioactivity（本文方法名） \\
+MNT & Modified Noise Target（修正噪声目标） \\
+WBI & Watermark Bias Injection（水印偏置注入） \\
+VAE & Variational Autoencoder \\
+DDIM & Denoising Diffusion Implicit Model \\
+SD & Stable Diffusion \\
+AUC & Area Under (ROC) Curve \\
+TPR / FPR & True / False Positive Rate \\
+VSR & Verification Success Rate \\
+PSNR / LPIPS / SSIM & 三种水印图质量指标 \\
+SOTA & State-of-the-Art \\
+\bottomrule
+\end{longtable}

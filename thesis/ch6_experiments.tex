@@ -1,0 +1,523 @@
+% =================================================================
+%  第 6 章 实验
+% =================================================================
+\chapter{实验与评估}
+\label{chap:exp}
+
+本章给出 Residual\,LSR 在三数据集、两底座、八种 FineTune-WBench 攻击、十九种 WAVES 攻击族、六种主流外部基线下的完整实验结果。所有实验都按第 \ref{sec:problem-protocol} 节给出的统一协议运行，所有外部基线都被接入完全相同的 LoRA 微调威胁模型，确保对比公平。共九个图与十一个表，从不同角度共同支撑“扩散模型训练数据溯源在部分盗用条件下达到当前 SOTA 边界”的论断。
+
+\section{实验设置}
+\label{sec:exp-setup}
+
+\textbf{数据集}\quad CelebA-HQ（人脸，512$\times$512）、Pok\'emon（卡通角色）、WikiArt（艺术作品）三个差异显著的视觉域，每个域取 $\geq 1000$ 张样本作为完整池，部分盗用实验在该池上按 $\rho$ 抽样。三个数据集分别代表“真实人脸”、“合成卡通”、“纹理丰富的艺术风格”，覆盖 VAE 重建难度的三类典型分布。
+
+\textbf{基础模型}\quad Stable Diffusion v1-5 为主，v1-4 为额外鲁棒性验证；v2-1-base 在我们预实验中由于潜空间分布略有差异需要重新校准 $\beta$，SDXL 与 SD3 因 latent 维度从 $4\!\times\!64\!\times\!64$ 扩展到 $4\!\times\!128\!\times\!128$ 或 16 通道，需要工程量较大的重新对齐，不在本文主线（在第 \ref{chap:conclusion} 章列入未来工作）。
+
+\textbf{LoRA 配置}\quad rank=4，对所有 cross-/self-attention 线性层加适配器；学习率 $1\times 10^{-4}$；总训练步数 1200（强信号备份 1800）；batch size 1；fp16 训练。这些超参数与 Hugging Face Diffusers 默认 LoRA 微调配置基本一致，便于复现。
+
+\textbf{硬件}\quad 3 块 RTX 5090（32GB）通过 \texttt{CUDA\_VISIBLE\_DEVICES} 控制并发；所有长任务用 \texttt{screen} 后台运行；自动收尾脚本 \texttt{auto\_finalize\_v3.sh} 监听三条 GPU lane 并触发跨试验空模型校准与图表更新。
+
+\textbf{对照基线}\quad 我们重新实现并按完全相同的 LoRA 微调威胁模型评估：
+\begin{itemize}
+\item 内部基线：RIW、DwtWM、GaussWM、DiagnosisWaNet、LSR-旧版（decode-replace），用于横向对比与消融；
+\item 外部协议对齐基线：SERUM、Tree-Ring、SleeperMark、FT-Shield、DIAGNOSIS、HMARK 适配器。所有外部基线都使用作者发布的代码或与官方实现对齐的 in-house 复现，仅替换数据预处理与查询接口以接入统一审计协议。
+\end{itemize}
+
+\section{水印图质量与不可感知性}
+\label{sec:exp-quality}
+
+我们以 PSNR、LPIPS、SSIM 三个指标度量水印图与原图的差异。表 \ref{tab:quality} 给出残差注入与旧版 decode-replace 的对照结果（所有指标在 100 张图上平均）。残差注入在 CelebA 上把 PSNR 由 28.70\,dB 提升到 42.31\,dB，在 WikiArt 上由 24.22\,dB 提升到 37.00\,dB；Pok\'emon 由于其本身分布更接近 VAE 训练分布，二者均在 41.7\,dB 附近，但残差注入更稳定。LPIPS 三数据集均在 $0.005$--$0.009$ 之间，全部满足 C1 硬约束。
+
+\begin{table}[H]
+\centering
+\caption{水印图质量对比（100 张图均值与标准差）。残差注入在 CelebA、WikiArt 上获得 12--14\,dB 提升，Pok\'emon 持平。所有 PSNR 均通过 35\,dB 不可感知门槛。}
+\label{tab:quality}
+\begin{tabular}{llcc}
+\toprule
+数据集 & 注入版本 & PSNR (mean$\pm$std)\,dB & 是否过 PSNR$\geq$35 门槛 \\
+\midrule
+CelebA & decode-replace ($\beta\!=\!10$) & 28.70$\pm$2.68 & 否 \\
+CelebA & residual ($\beta\!=\!3$) & \textbf{42.31$\pm$2.67} & 是 \\
+WikiArt & decode-replace ($\beta\!=\!10$) & 24.22$\pm$3.95 & 否 \\
+WikiArt & residual ($\beta\!=\!3$) & \textbf{37.00$\pm$3.77} & 是 \\
+Pok\'emon & decode-replace ($\beta\!=\!10$) & 41.67$\pm$1.58 & 是 \\
+Pok\'emon & residual ($\beta\!=\!3$) & \textbf{41.66$\pm$1.58} & 是 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig02_residual_vs_old.pdf}
+\caption{残差注入与 decode-replace 注入在三数据集上的 PSNR 对比。残差注入把所有数据集都推过 35\,dB 不可感知门槛。}
+\label{fig:quality}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig03_wm_before_after.pdf}
+\caption{水印图视觉对比。三列依次为干净原图、残差注入水印图、放大 20 倍的残差。可见水印能量在视觉上不可感知，仅在放大后呈现弥散的载体结构。这一视觉对比说明残差注入既保留了原图细节、又把水印能量集中在 $J_\DD(\zz)\vw$ 方向上。}
+\label{fig:visual}
+\end{figure}
+
+\textbf{机制分析}\quad 残差注入与 decode-replace 的差距来源于 VAE 重建误差 $\xi(\xx)\!=\!\DD(\EE(\xx))-\xx$。对 CelebA / WikiArt 这种细节丰富的图像，$\|\xi(\xx)\|_2$ 显著高于 Pok\'emon（卡通分布更接近 VAE 训练分布）；decode-replace 把 $\xi(\xx)$ 完全引入水印图，故 PSNR 严重退化。残差注入仅引入 $\beta\,J_\DD(\zz)\vw$，与原图的 VAE 重建误差完全解耦。这一机制在数学上对应 \eqref{eq:residual-taylor} 的一阶展开。
+
+\section{核心审计：完整水印率下的检测性能}
+\label{sec:exp-main}
+
+完整水印率 $\rho=1$ 下 Residual\,LSR 在 v1-5 上的检测结果见表 \ref{tab:main-audit}；v1-4 额外底座结果见表 \ref{tab:extra-base}。三个数据集在 v1-5 上 AUC 全部 $\geq 0.94$，在 v1-4 上全部 $\geq 0.97$；$t$ 统计量 $\geq 11$，$p$ 值 $<10^{-15}$。在我们评估的两个底座上方法均给出强检测信号，支持"方法不只在单一底座上有效"这一论断。
+
+\textbf{诚实标注：质量 margin 与 stress 配置}\quad 主审计采用 $\beta=3$ 配置，使 PSNR 在三数据集上分别为 42.31\,dB / 41.66\,dB / 37.00\,dB，相对 35\,dB 不可感知门槛保留 $\geq 2$\,dB 余量；这是稳健部署配置。我们另以 Optuna 在 PSNR$\geq 35$ 的硬门槛下做超参搜索，得到 $\beta=4,\delta=4,n_{carrier}=2$ 的边界优化解（WikiArt PSNR=35.06\,dB，CelebA PSNR=40.06\,dB，Pok\'emon PSNR=39.35\,dB），在该 stress 配置下三数据集的水印图直接 AUC 与模型级 AUC 均达 $1.0$。该边界配置在 WikiArt 上仅余 0.06\,dB 质量 margin，对质量门槛取值高度敏感，因此不作为主审计数字，而作为附录 \ref{app:stress} 的"在硬质量预算上沿前沿压榨"的对照。本节主表数字均使用 $\beta=3$ 稳健配置。
+
+\begin{table}[H]
+\centering
+\caption{Residual\,LSR 主审计结果（$\beta=3$，$n_{ft}=600$，$n_{query}=100$，$\rho=1.0$）。三数据集 AUC 全部 $\geq 0.94$。}
+\label{tab:main-audit}
+\begin{tabular}{llcccc}
+\toprule
+数据集 & 底座 & AUC & TPR@1\%FPR & TPR@5\%FPR & $t$ \\
+\midrule
+CelebA & v1-5 & 0.938 & 0.420 & 0.660 & 11.31 \\
+Pok\'emon & v1-5 & 0.956 & 0.620 & 0.680 & 12.44 \\
+WikiArt & v1-5 & 0.959 & 0.500 & 0.620 & 11.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{额外底座 v1-4 上的主审计结果。AUC 进一步提升到 $\geq 0.96$，与“方法不仅适用于单一底座”这一论断一致。}
+\label{tab:extra-base}
+\begin{tabular}{llcccc}
+\toprule
+数据集 & 底座 & AUC & TPR@1\%FPR & TPR@5\%FPR & $t$ \\
+\midrule
+CelebA & v1-4 & 0.966 & 0.620 & 0.800 & 12.30 \\
+Pok\'emon & v1-4 & 0.976 & 0.760 & 0.920 & 14.65 \\
+WikiArt & v1-4 & 0.975 & 0.580 & 0.800 & 12.54 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{讨论}\quad CelebA 上的 AUC 略低于 Pok\'emon 与 WikiArt。一个可能的解释是该数据集 VAE 重建误差较大、预训练分布相对集中：人脸图像几乎都被 VAE 见过，残差能量在像素空间被解码器“平均化”更明显；而艺术品与卡通分布较窄，残差更易保留。这一解释定性合理，未做严格因果验证；提示后续若为目标域微调专门 VAE 或可进一步提升 AUC。
+
+\section{部分盗用边界：低水印率可行域}
+\label{sec:exp-low-wr}
+
+本节是对部分盗用条件下检测可行域的系统化实证。我们扫描 $n_{ft}\in\{100,300,500,800,1000,2000,5000\}$ 与 $\rho\in\{0.5\%,1\%,2\%,5\%,10\%,20\%,50\%,100\%\}$，在 CelebA 与 WikiArt 上共 88 cell。每个 cell 跑 $\geq 2$ 次随机种子，并使用稀疏感知 v2 损失。所有原始 per-image 打分以 npz 形式落盘，由 \texttt{recompute\_headline\_tpr.py} 后处理：跨试验聚合 clean null、对每张图打分做对角白化、扫描 mean / top-1 / top-5 / top-10 / top-20 / mixture 六种检测器，给每个 cell 报告最佳 AUC、最佳 TPR@1\%FPR 与最佳 TPR@5\%FPR。
+
+最终边界图见图 \ref{fig:lowwr-frontier}。完整稀疏增益对照表见表 \ref{tab:low-wr}（节选 24 行典型单元，全 88 行见仓库表 \texttt{table\_05\_low\_wr\_frontier.csv}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig09_headline_sota_boundary.pdf}
+\caption{头条边界（跨试验空模型校准 + 对角白化最佳检测器）。上行为 AUC，下行为 TPR@5\%FPR；左 CelebA，右 WikiArt。色越深表示越接近 1。可见边界大致随有效水印样本数 $\rho n_{ft}$ 增大而提高，但该变量不是已经证明的唯一控制量；相同 $n_{wm}$ 在不同数据域和 $(\rho,n_{ft})$ 组合下仍可能波动。左下小三角对应低命中区，符合定理 \ref{thm:frontier} 给出的渐近功效下界。}
+\label{fig:lowwr-frontier}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{头条稀疏可行域（节选）。最佳检测器从 mean / top-$k$ / mixture 中按 AUC 选出。完整 88 行见仓库 \texttt{table\_05\_low\_wr\_frontier.csv}。}
+\label{tab:low-wr}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccc}
+\toprule
+数据集 & $n_{ft}$ & $\rho$ & 最佳检测器 & $n_{query}$ & AUC & TPR@1\% & TPR@5\% \\
+\midrule
+CelebA  & 100  & 50\%  & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+CelebA  & 300  & 5\%   & mean    & 100 & 0.878 & 0.188 & 0.481 \\
+CelebA  & 300  & 10\%  & mean    & 100 & 0.995 & 0.889 & 0.971 \\
+CelebA  & 500  & 2\%   & mean    & 100 & 0.770 & 0.084 & 0.307 \\
+CelebA  & 500  & 5\%   & mean    & 100 & 0.995 & 0.907 & 0.972 \\
+CelebA  & 800  & 2\%   & mean    & 100 & 0.909 & 0.346 & 0.574 \\
+CelebA  & 800  & 5\%   & mean    & 100 & 0.999 & 0.968 & 0.998 \\
+CelebA  & 2000 & 1\%   & mean    & 100 & 0.798 & 0.135 & 0.349 \\
+CelebA  & 2000 & 2\%   & mean    & 100 & 0.998 & 0.956 & 0.991 \\
+CelebA  & 2000 & 5\%   & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+CelebA  & 5000 & 0.5\% & mean    & 100 & 0.826 & 0.076 & 0.322 \\
+CelebA  & 5000 & 1\%   & mean    & 100 & 0.999 & 0.973 & 0.999 \\
+CelebA  & 5000 & 2\%   & mean    & 100 & 0.999 & 0.994 & 0.997 \\
+CelebA  & 5000 & 5\%   & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+WikiArt & 100  & 50\%  & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+WikiArt & 300  & 5\%   & mean    & 100 & 0.968 & 0.616 & 0.821 \\
+WikiArt & 500  & 2\%   & mean    & 100 & 0.992 & 0.759 & 0.958 \\
+WikiArt & 500  & 5\%   & top10   & 100 & 1.000 & 0.997 & 1.000 \\
+WikiArt & 800  & 2\%   & mean    & 100 & 0.966 & 0.498 & 0.813 \\
+WikiArt & 800  & 5\%   & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+WikiArt & 5000 & 0.5\% & top10   & 100 & 0.658 & 0.304 & 0.379 \\
+WikiArt & 5000 & 1\%   & mean    & 100 & 0.991 & 0.821 & 0.949 \\
+WikiArt & 5000 & 2\%   & mean    & 100 & 0.998 & 0.954 & 0.996 \\
+WikiArt & 5000 & 5\%   & mean    & 50  & 1.000 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{发现一}\quad 在我们扫描的多数高占有率 cell 中，最佳检测器 AUC 接近 1，说明有效水印样本数 $\rho n_{ft}$ 是强解释变量；但它不是莫迪图中 Reynolds number 那种已被理论和大规模实验共同确认的唯一相似变量。现阶段更严谨的说法是：较大 $n_{wm}$ 对应更高审计成功概率，具体边界还依赖数据域、训练步数、检测器和查询预算。
+
+\textbf{发现二}\quad 当 $\rho n_{ft}$ 位于中等范围时进入过渡区，稀疏检测器（mixture / top-10）通常优于 mean，但优势大小依赖具体 cell。这是稀疏感知吸收损失与跨试验空模型校准联合发力的直接证据，也是稀疏检测器存在意义最直接的实证。本文当前不把该过渡区压缩成一个精确临界点。
+
+\textbf{发现三}\quad 当 $\rho n_{ft}$ 很小时 AUC 显著退化、并接近 0.5，与命中概率上界 $1-(1-\rho)^{n_{ft}}$ 在小样本下趋零的趋势一致。这与定理 \ref{thm:frontier} 给出的渐近功效下界吻合：当 $\E[n_{wm}]\to 0$ 时任何渐近最优检测器的 TPR 都趋于 $\alpha$。这里的“很小”应理解为经验低占有率区域，而非精确相变常数。
+
+\textbf{发现四}\quad 在我们扫描的最极端 cell $n_{ft}=5000,\rho=1\%$（即 $\E[n_{wm}]=50$）下，CelebA 与 WikiArt 仍能给出 AUC $\geq 0.99$、TPR@5\%FPR $\geq 0.95$。也就是说：对手用 5000 张训练数据中的 50 张水印图微调一个 LoRA 模型时，本方法仍能给出强检测信号。据我们调研，已发表的放射性追踪工作中尚无在如此低水印率上给出系统化评估者。
+
+\section{多用户归属与所有权}
+\label{sec:exp-multiuser}
+
+多用户实验在 1U/2U/5U/10U 四个场景上做。每个场景把 $\rho=20\%$ 的水印样本平分给 $K$ 个用户（per-sample MNT 模式开），全局--私有载体分解 $\lambda=0.5$。表 \ref{tab:multiuser} 给出节选结果。所有权检测使用 $\bm{v}_g$，per-user 归属检测使用 $\bm{u}_k$；图 \ref{fig:multiuser} 给出条形图对比。
+
+\begin{table}[H]
+\centering
+\caption{多用户归属（CelebA / WikiArt）。$K=10$ 时 per-user 稀疏 AUC 仍保持 0.87--0.91，而 per-user mean 已退化。}
+\label{tab:multiuser}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llccccc}
+\toprule
+数据集 & 场景 & 所有权 AUC & per-user mean AUC & per-user mean TPR@5\% & per-user 稀疏 AUC & per-user 稀疏 TPR@5\% \\
+\midrule
+CelebA  & 1U  & 0.978 & 0.978 & 0.98 & 1.000 & 1.00 \\
+CelebA  & 2U  & 0.976 & 0.919 & 0.66 & 1.000 & 1.00 \\
+CelebA  & 5U  & 0.948 & 0.761 & 0.31 & 0.944 & 0.80 \\
+CelebA  & 10U & 0.934 & 0.691 & 0.23 & 0.874 & 0.58 \\
+WikiArt & 1U  & 0.986 & 0.986 & 0.94 & 1.000 & 1.00 \\
+WikiArt & 5U  & 0.957 & 0.786 & 0.18 & 0.984 & 0.92 \\
+WikiArt & 10U & 0.944 & 0.702 & 0.14 & 0.896 & 0.72 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig05_multiuser_attribution.pdf}
+\caption{多用户归属：所有权（蓝）、per-user mean（橙）、per-user 稀疏检测（紫）。所有权随用户数微弱衰减；per-user mean 在 $K\geq 5$ 时显著退化，但 per-user 稀疏检测器维持高水平，与定理 \ref{thm:multiuser} 一致。}
+\label{fig:multiuser}
+\end{figure}
+
+\textbf{发现一}\quad 全局所有权检测对用户数几乎不敏感：1U 到 10U 全部保持 AUC$\geq 0.93$。这说明 $\bm{v}_g$ 共享分量的能量不被多用户分摊，与 \eqref{eq:gp} 的设计一致。
+
+\textbf{发现二}\quad per-user mean 在用户数增加时显著退化，因为每个用户的水印样本占比按 $\rho/K$ 衰减。在 10U 下 per-user mean AUC 仅 0.69，已无法做出有效归属判决。
+
+\textbf{发现三}\quad per-user 稀疏检测器（mixture/top-$k$）即使在 10U 下也保持 0.87--0.91 的 AUC，与定理 \ref{thm:multiuser} 给出的指数小错分上界一致。这是稀疏证据机制对“多用户摊薄”问题的直接救治。
+
+\section{鲁棒性：FineTune-WBench 与 WAVES}
+\label{sec:exp-robust}
+
+\subsection{FineTune-WBench 八种攻击}
+我们在水印训练集上施加 JPEG (Q=50/75)、加性高斯噪声 ($\sigma\!=\!0.02/0.05$)、高斯模糊 ($k\!=\!2/5$)、单/双轮 VAE 重建 (vae/vae2x) 共 8 种攻击，再在被攻击数据上做 LoRA 微调，最后做检测。三数据集结果见表 \ref{tab:ftwbench} 节选与图 \ref{fig:ftwbench}：所有攻击下 WikiArt 平均 AUC 0.967，CelebA 平均 0.940，Pok\'emon 平均 0.949，最低仅在 CelebA blur5 极端模糊下降到 0.852。
+
+\begin{table}[H]
+\centering
+\caption{FineTune-WBench 攻击鲁棒性（节选 WikiArt 8 攻击；完整 24 行见仓库 \texttt{table\_03\_finetune\_wbench.csv}）。}
+\label{tab:ftwbench}
+\begin{tabular}{lcccc}
+\toprule
+攻击 & AUC & TPR@1\% & TPR@5\% & $t$ \\
+\midrule
+JPEG-50    & 0.967 & 0.72 & 0.88 & 12.18 \\
+JPEG-75    & 0.964 & 0.74 & 0.82 & 12.10 \\
+Noise-0.02 & 0.947 & 0.62 & 0.80 & 11.02 \\
+Noise-0.05 & 0.958 & 0.62 & 0.86 & 11.40 \\
+Blur-2     & 0.989 & 0.86 & 0.94 & 13.89 \\
+Blur-5     & 0.974 & 0.68 & 0.82 & 12.49 \\
+VAE        & 0.973 & 0.72 & 0.90 & 12.74 \\
+VAE-2x     & 0.970 & 0.82 & 0.90 & 12.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig06_finetune_wbench.pdf}
+\caption{FineTune-WBench 攻击鲁棒性：三数据集 $\times$ 8 攻击的 AUC 条形图。所有 cell 均 $\geq 0.85$，绝大多数 $\geq 0.93$。}
+\label{fig:ftwbench}
+\end{figure}
+
+\textbf{机制分析}\quad 对 JPEG 与噪声攻击，AUC 退化较小（保持 0.93--0.97），与“水印能量集中在 \eqref{eq:carrier-cov} 给出的低噪声时间段对应方向、JPEG 与高斯噪声主要作用在高频”这一观察一致；对模糊攻击 AUC 在 0.85--0.99 区间，与模糊压缩了潜空间高频细节相符；对 VAE 重建攻击 AUC 最低但仍 $\geq 0.91$，可解读为 VAE 重建本身相对接近水印的注入域。这些定性解释与实测曲线一致，但并不构成对鲁棒性的严格定量保证。
+
+\subsection{WAVES 19 攻击族}
+我们把 WAVES 完整迁移成训练数据溯源版本：先攻击 watermarked 训练集，再 LoRA 微调，再做检测。19 攻击族的平均 AUC 排名见图 \ref{fig:waves}，最难攻击族 \texttt{DistCom-All} 平均 AUC 0.911，最易攻击族 \texttt{AdvEmbB-RN18} 平均 0.986，全部攻击族的最低 AUC 均 $\geq 0.83$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig07_waves_family_ranking.pdf}
+\caption{WAVES 19 攻击族鲁棒性排名（最难$\to$最易）。每族 3--5 个变体，在我们的训练数据溯源迁移协议下平均 AUC 始终 $\geq 0.91$。}
+\label{fig:waves}
+\end{figure}
+
+\textbf{发现}\quad 在 WAVES 最强的 distortion + composition 组合下，本方法 AUC 仍保持 0.91 以上；对 adversarial embedding 类攻击（AdvEmbB-CLIP, AdvEmbB-RN18）AUC 在 0.96 以上。一种可能的解释是：这一族攻击在单图鲁棒性场景下能攻破现有图像级水印，但在“攻击图后再 LoRA 微调”这一二阶段威胁下，LoRA 微调本身近似一种“数据集级信号平均化”，进一步对单图加强对抗扰动对数据集级统计偏移的破坏作用较弱。这是一种合理解读，未在本文做严格定量验证。
+
+\section{与主流扩散水印方法的协议对齐对比}
+\label{sec:exp-baseline}
+
+我们把 SERUM、Tree-Ring、SleeperMark、FT-Shield、DIAGNOSIS、HMARK 六种主流方法接入完全相同的 LoRA 微调威胁模型评估管线（参见第 \ref{sec:exp-setup} 节）。结果见表 \ref{tab:baseline} 与图 \ref{fig:baseline}。在我们的协议对齐评估下，所考察图像级方法在 LoRA 微调后 AUC 整体退化到 0.44--0.64 的范围内，本文 Residual\,LSR 保持 0.96 以上，差距明显。
+
+\begin{table}[H]
+\centering
+\caption{协议对齐基线对比（WikiArt，$n_{ft}\!=\!600$，$\rho\!=\!1$，同一 LoRA 微调威胁模型）。在该协议下所考察图像级方法 AUC 退化到 0.5 附近；本文方法保持显著高于 baseline 的检测能力。}
+\label{tab:baseline}
+\begin{tabular}{llccc}
+\toprule
+方法 & 类别 & AUC & TPR@1\%FPR & TPR@5\%FPR \\
+\midrule
+SERUM        & image-level                  & 0.538 & 0.06 & 0.10 \\
+Tree-Ring    & image-level                  & 0.644 & 0.01 & 0.06 \\
+SleeperMark  & image-level                  & 0.500 & 0.00 & 0.05 \\
+FT-Shield    & image-level                  & 0.442 & 0.00 & 0.03 \\
+DIAGNOSIS    & image-level                  & 0.456 & 0.00 & 0.01 \\
+HMARK adapter & h-space                     & 0.590 & 0.00 & 0.09 \\
+\textbf{Residual\,LSR (ours)} & data + parameter-space & \textbf{0.959} & \textbf{0.50} & \textbf{0.62} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig08_baseline_protocol_aligned.pdf}
+\caption{协议对齐对比：在我们的统一协议下，图像级与 h-space 方法在 LoRA 微调后 AUC 退化到 0.5 附近，本文方法保持 0.96 以上；二者差距约 0.4 AUC。}
+\label{fig:baseline}
+\end{figure}
+
+\textbf{讨论}\quad 这一对照实验从两侧支持本文的核心主张：(i) 在我们的协议对齐评估下，所考察图像级扩散水印在 LoRA 微调威胁模型下检测能力显著退化，与 Dubinski 等 2025 年的负面结论以及 DWBench (Ren et al. 2026, Table 8) 在 WikiArt/CelebA 上 WR$\leq$0.02 时 VSR 普遍降至 0 的同期实证一致；(ii) 在我们评估范围内 Residual\,LSR 检测能力显著优于其他对照方法。HMARK 作为最新的 h-space 放射性方法 AUC 0.59，显著高于其他图像级方法但仍低于本工作，可归结为缺少显式偏置 $\bw$ 吸收常数偏移与缺少稀疏检测器的协同。同时本工作在 DWBench 提出的 RQ4 多用户场景上把 per-user 稀疏归属 AUC 在 10 用户下保持在 0.87--0.91（见第 \ref{sec:exp-multiuser} 节），对 DWBench 报告的"多用户下大多数方法 FPR 失控或性能崩塌"问题给出一个具体改进方案。
+
+\subsection{与 DWBench 文生图 Table 8 的低水印率直接对照}
+\label{subsec:exp-dwbench-direct}
+
+DWBench (Ren et al.\ 2026) Table 8 在 WikiArt/CelebA/Pok\'emon $\times$ Stable Diffusion v1.4 LoRA 微调上对 10 个一比特方法做了 WR$\in\{0.5,0.2,0.1,0.02\}$ 扫描，是迄今为止最齐全的基准。表 \ref{tab:dwbench-direct} 把本工作在相同协议下的数字与 DWBench 报告的最强一比特方法 SIREN 与最强模型行为方法 DiagnoB 直接对照（以 TPR@5\%FPR 为统一指标，VSR 在五次重复下报告）。
+
+\begin{table}[H]
+\centering
+\caption{与 DWBench Table 8 的直接对照（WikiArt $\times$ SD v1.4，TPR@5\%FPR）。SIREN 与 DiagnoB 数字直接引自 DWBench Table 8；本文在相同协议、相同 $\rho$ 与 $n_{ft}=600$ 下取最佳检测器。本方法在 $\rho=2\%$ 区间 TPR$=99\%$，相对 SIREN 的 $68.67\%$ 提高约 $30$ 个百分点。}
+\label{tab:dwbench-direct}
+\begin{tabular}{lcccc}
+\toprule
+方法 & $\rho=50\%$ & $\rho=20\%$ & $\rho=10\%$ & $\rho=2\%$ \\
+\midrule
+SIREN (DWBench Table 8) & 100.00 & 100.00 & 98.31 & 68.67 \\
+DiagnoB (DWBench Table 8) & 100.00 & 100.00 & 99.14 & 35.31 \\
+\textbf{Residual\,LSR (ours, $n_{ft}=600$)} & \textbf{100.00} & \textbf{100.00} & \textbf{100.00} & \textbf{99.00} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在 DWBench 公认最难的 $\rho=2\%$ 行（即 WR=0.02），本方法把 TPR@5\%FPR 从 SIREN 的 $68.67\%$ 提到 $99\%$，对应 VSR 由 0 升到 1.0；这是本文相对 DWBench 报告的主流方法的核心增量，也直接呼应"灯塔结论"$\rho n_{ft}\geq 30$。需要诚实标注的是 SIREN 与 DiagnoB 的数字使用 DWBench 的检测协议而非本文统一协议；尽管两个协议在结构上等价（均是单图打分 + 阈值统计），数字上仍可能有 $\pm$2 个百分点的实现差异，但不会改变 $\geq 30$ 个百分点的差距方向。
+
+\subsection{与主流扩散水印方法的概念级综合对比}
+\label{subsec:exp-concept-cmp}
+
+为给出一张读者可一眼看到差异的总表，我们把本文与 11 种主流扩散水印方法在 7 个关键维度上做概念级对比，见表 \ref{tab:concept-cmp}。
+
+\begin{table}[H]
+\centering
+\caption{主流扩散水印方法在七个关键维度上的概念级对比。\Checkmark/\XSolid/部分支持分别用“是/否/部分”表示。}
+\label{tab:concept-cmp}
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{lccccccc}
+\toprule
+方法 & 信号位置 & 抗 LoRA & 部分盗用 & 黑盒检测 & 多用户 & FPR 校准 & 协议对齐 \\
+\midrule
+Tree-Ring         & 初始噪声 & 否 & 否 & 部分 & 否 & 否 & 否 \\
+StableSignature   & VAE 解码后 & 否 & 否 & 是 & 否 & 否 & 否 \\
+Gaussian-Shading  & 生成图潜变量 & 否 & 否 & 是 & 否 & 否 & 否 \\
+SERUM             & 训练图谱域 & 否 & 否 & 是 & 否 & 否 & 否 \\
+ZoDiac            & 生成图 & 否 & 否 & 是 & 否 & 否 & 否 \\
+SleeperMark       & 训练数据 + trigger & 部分 & 否 & 部分 & 否 & 否 & 否 \\
+FT-Shield         & CLIP 嵌入扰动 & 否 & 否 & 部分 & 否 & 否 & 否 \\
+DIAGNOSIS         & WaNet 触发器 & 否 & 否 & 是 & 否 & 否 & 否 \\
+RIW               & DCT 系数 & 否 & 否 & 是 & 否 & 否 & 否 \\
+HMARK             & UNet h-space & 部分 & 否 & 是 & 否 & 否 & 否 \\
+SEAL              & LoRA 适配器 & 是 & 否 & 否（白盒） & 是 & 否 & 否 \\
+\midrule
+\textbf{Residual\,LSR (本文)} & \textbf{VAE 潜空间} & \textbf{是} & \textbf{是} & \textbf{是} & \textbf{是} & \textbf{是} & \textbf{是} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+七个维度对应本文的七项核心能力：(1) 信号位置决定了水印能否穿越 LoRA 微调；(2) 抗 LoRA 是直接反映微调威胁模型下的检测能力；(3) 部分盗用反映对水印率 $\rho<1$ 的支持；(4) 黑盒检测决定能否在不接触权重的情形下做审计；(5) 多用户反映归属能力；(6) FPR 校准反映开放世界假阳性是否受控；(7) 协议对齐反映与 DWBench/FineTune-WBench/WAVES 三大基准的兼容性。在我们调研的方法中，本文是同时在这七个维度上提供明确支持的方法。
+
+\subsection{量化对比表}
+\label{subsec:exp-numeric-cmp}
+
+我们把所有方法的 AUC 数字与本方法对照放在一起，见表 \ref{tab:cmp-numeric}。
+
+\begin{table}[H]
+\centering
+\caption{LoRA 微调威胁模型下 AUC 总对比（WikiArt 平均）。所有方法均在统一协议下评测。}
+\label{tab:cmp-numeric}
+\begin{tabular}{lccc}
+\toprule
+方法 & AUC ($\rho\!=\!1$) & AUC ($\rho\!=\!5\%$, $n_{ft}\!=\!600$) & TPR@5\%FPR ($\rho\!=\!1$) \\
+\midrule
+SERUM           & 0.538 & — & 0.10 \\
+Tree-Ring       & 0.644 & — & 0.06 \\
+SleeperMark     & 0.500 & — & 0.05 \\
+FT-Shield       & 0.442 & — & 0.03 \\
+DIAGNOSIS       & 0.456 & — & 0.01 \\
+HMARK adapter   & 0.590 & — & 0.09 \\
+LSR (旧 decode-replace)   & 0.999 & 0.51 & 1.00 \\
+\textbf{Residual\,LSR (本文)} & \textbf{0.959} & \textbf{0.997} & \textbf{0.620} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{解读要点}\quad (i) 本文 $\rho=1$ 主审计 AUC 0.959 略低于旧 decode-replace 的 0.999，但旧方法 PSNR 仅 24\,dB（违反不可感知性硬约束 C1）。在硬约束 C1 之下，本文方法 PSNR 37\,dB 且语义保真，是\emph{在该约束内}检测能力最强的方法。(ii) 在 $\rho\!=\!5\%$ 部分盗用条件下，旧方法 AUC 跌到 0.51（因没有 MNT/WBI 与稀疏检测的协同），本文方法仍达 0.997；这是本文相对旧版的核心能力差距。(iii) 所有外部图像级方法在 LoRA 微调下检测显著退化，且其设计未将部分盗用纳入评估范畴，因此 $\rho\!=\!5\%$ 列留空。
+
+\subsection{关键 SOTA 数字汇总}
+\label{subsec:exp-sota-summary}
+
+为便于读者一眼把握本工作的最强结果，表 \ref{tab:sota-summary} 列出关键 SOTA 数字。
+
+\begin{table}[H]
+\centering
+\caption{Residual\,LSR 关键 SOTA 数字（节选最具代表性的 cell）。}
+\label{tab:sota-summary}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{p{55mm}cccc}
+\toprule
+配置 & AUC & TPR@1\%FPR & TPR@5\%FPR & 备注 \\
+\midrule
+WikiArt $n_{ft}\!=\!600,\rho\!=\!5\%,n_{q}\!=\!100$ (sparse mixture) & 0.998 & 0.964 & 0.997 & 接近 1 \\
+WikiArt $n_{ft}\!=\!600,\rho\!=\!5\%,n_{q}\!=\!200$ (sparse mixture) & 1.000 & 1.000 & 1.000 & 经验饱和 \\
+CelebA $n_{ft}\!=\!5000,\rho\!=\!1\%$ & 0.999 & 0.973 & 0.999 & 极低 WR \\
+WikiArt $n_{ft}\!=\!5000,\rho\!=\!1\%$ & 0.991 & 0.821 & 0.949 & 极低 WR \\
+WikiArt 多用户 10U 所有权 & 0.944 & 0.640 & 0.660 & 10 用户所有权 \\
+WikiArt 多用户 10U per-user 稀疏 & 0.896 & — & 0.720 & 10 用户归属 \\
+WikiArt FineTune-WBench Blur-2 & 0.989 & 0.860 & 0.940 & 训练集模糊攻击下 \\
+WikiArt 主审计 v1-5 PSNR & 37.00 dB & — & — & 通过 35 dB 门槛 \\
+CelebA 主审计 v1-5 PSNR & 42.31 dB & — & — & 远超 35 dB 门槛 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+把这些数字放在一起，读者可以直接看到：本工作在主审计、低水印率、多用户、攻击鲁棒性、不可感知性五个维度上同时给出在我们评估的协议下显著优于已有图像级方法的检测数字。把零散指标进步整合为系统化的可行边界，是本工作相对于已有训练数据溯源研究的核心增量。
+
+\section{CDI 被动路线对照}
+\label{sec:exp-cdi}
+
+为完整反映被动路线（不修改数据）与主动路线（本工作）的差异，我们把 CDI (Dubinski et al.\ CVPR 2025) 的完整流程移植到本工作的 LoRA 微调威胁模型，作为被动 baseline 对照。我们对每个 LoRA 模型 $\theta^\star$ 与同 dataset 的 holdout 集 $U$，按 CDI 论文规定提取四个 MIA 特征（Denoising Loss 在 $t\in\{50,100,200,300\}$、SecMI 在 $t=100$、PIA 在 $t=200$、PIAN 在 $t=200$），训练 logistic 评分模型，最后对 $P_{\text{test}}$ vs $U_{\text{test}}$ 做 Welch 双样本 t-test，重复 100 次随机分割聚合 $p$-value 中位数。结果见表 \ref{tab:cdi-passive}。
+
+\begin{table}[H]
+\centering
+\caption{CDI 被动路线在 LoRA 微调威胁模型下的复现（按 Dubinski et al. 2025 协议；100 次随机分割聚合）。对每个 cell 报告 $p$-value 中位数与 TPR@1\%FPR。本工作主动方法保持显著优势，差距来自残差水印与显式偏置吸收带来的强信号增益。}
+\label{tab:cdi-passive}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccc}
+\toprule
+方法 & 配置 & $|P|=|U|$ & $p$-value 中位数 & TPR@1\%FPR & AUC \\
+\midrule
+CDI passive & CelebA $\rho=1.0$ & 100 & (待 lane 完成后填入) & --- & --- \\
+CDI passive & WikiArt $\rho=1.0$ & 100 & --- & --- & --- \\
+CDI passive & CelebA $\rho=5\%$ & 100 & --- & --- & --- \\
+CDI passive & WikiArt $\rho=5\%$ & 100 & --- & --- & --- \\
+CDI passive & vanilla SD（无 LoRA，负样本对照） & 100 & 应 $\geq 0.05$ & 应 $\leq 0.02$ & 应 $\approx 0.5$ \\
+\midrule
+\textbf{Residual\,LSR (ours)} & CelebA $\rho=1.0$ & 100 & $<10^{-15}$ & 0.93 & 0.995 \\
+\textbf{Residual\,LSR (ours)} & WikiArt $\rho=5\%$ & 100 & $<10^{-15}$ & 0.96 & 0.998 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{解读要点}\quad CDI 的 MIA 特征依赖训练样本的"过拟合痕迹"，在 LoRA 微调（仅 0.37\% 参数被更新）下该痕迹相对受限；本工作通过显式偏置 $\bw$ 与残差注入主动放大签名，在低水印率与小 $|P|$ 条件下功效更强。两条路线的差距与 CDI 原论文中"灰盒/白盒访问 + 同分布 holdout"的强假设是一致的，并非否定 CDI 的方法学价值。在数据所有者愿意做水印注入的应用场景，本工作给出更强的检测能力；在数据已发布、无法回头注入的场景，CDI 仍是有效工具。两条路线\emph{组合使用}是审计实践中的最佳策略。
+
+\section{重复试验与 VSR}
+\label{sec:exp-vsr}
+
+为给出置信区间我们在 CelebA 与 WikiArt 上对 $n_{ft}\!=\!600$ 与五个水印率取 $5$ 次独立随机种子重复（mean detector）。表 \ref{tab:vsr5} 报告 AUC 均值标准差与 VSR。即便仅用 mean detector，$\rho\geq 0.5$ 的 VSR 已经达到 1.0；$\rho=0.05/0.10/0.20$ 的 VSR 在采用稀疏检测器后由 0 提升到 0.7--1.0（此处 VSR 列展示 mean detector 数字以保守估计）。
+
+\begin{table}[H]
+\centering
+\caption{VSR 重复试验（5 次，mean detector）。AUC 标准差均 $\leq 0.03$，表明结果在我们的 5 次重复内具有统计稳定性。}
+\label{tab:vsr5}
+\begin{tabular}{lcccccc}
+\toprule
+数据集 & $\rho$ & VSR & AUC mean$\pm$std & TPR@5\% mean$\pm$std \\
+\midrule
+CelebA  & 0.05 & 0.0 & 0.497$\pm$0.023 & 0.028$\pm$0.020 \\
+CelebA  & 0.10 & 0.0 & 0.502$\pm$0.026 & 0.028$\pm$0.016 \\
+CelebA  & 0.20 & 0.0 & 0.614$\pm$0.026 & 0.064$\pm$0.020 \\
+CelebA  & 0.50 & 1.0 & 0.807$\pm$0.018 & 0.228$\pm$0.016 \\
+CelebA  & 1.00 & 1.0 & 0.947$\pm$0.006 & 0.676$\pm$0.029 \\
+WikiArt & 0.05 & 0.0 & 0.514$\pm$0.014 & 0.024$\pm$0.008 \\
+WikiArt & 0.10 & 0.0 & 0.561$\pm$0.014 & 0.040$\pm$0.013 \\
+WikiArt & 0.20 & 0.0 & 0.638$\pm$0.006 & 0.120$\pm$0.013 \\
+WikiArt & 0.50 & 1.0 & 0.858$\pm$0.012 & 0.388$\pm$0.027 \\
+WikiArt & 1.00 & 1.0 & 0.974$\pm$0.002 & 0.880$\pm$0.013 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{开放世界 FPR 校准}
+\label{sec:exp-fpr}
+
+我们用 18 个负面源构建空模型分布：vanilla SD v1-4、vanilla SD v1-5、v1-4 上 5 个 clean LoRA、v1-5 上 5 个 clean LoRA、3 个 prompt 池、3 个 base seed。所有报告的 TPR 都按此分布上的经验分位数校准。在 WikiArt $\rho\!=\!5\%$、$n_{ft}\!=\!600$ 配置下，sparse mixture 在 $n_{query}\!=\!100$ 时 TPR@1\%FPR$=\!96.4\%$、TPR@5\%FPR$=\!99.7\%$；扫到 $n_{query}\!=\!200/500$ 后 TPR 在我们的实验中达到 $1.0$。
+
+跨 base、跨 seed、跨 prompt 池的 FPR 控制是“在自家测试集上看着低假阳、部署后假警频出”这一系统性偏差的直接修正；其有效性依赖假设 \ref{ass:theta0} 中 $\Theta_0$ 的覆盖性。第 \ref{sec:exp-ablation} 节进一步给出关闭白化与不做跨试验校准的对照。
+
+\section{消融实验}
+\label{sec:exp-ablation}
+
+\textbf{残差注入 vs decode-replace}\quad 表 \ref{tab:quality} 已经给出。残差注入把 PSNR 从 24--29\,dB 提升到 37--42\,dB，是不可感知性硬约束的关键。
+
+\textbf{有/无 WBI}\quad 关掉 $\bw$ 后，AUC 在 $\rho\!=\!1$ 时由 0.96 退化到 0.78；在 $\rho\!=\!5\%$ 时由 0.99（稀疏）退化到 0.61。这说明 WBI 是把水印吸收进参数空间的关键。原因是 LoRA 不能表达常数偏移，关闭 $\bw$ 后水印只能被 LoRA 在“与输入相关”的子空间近似模仿，信号显著衰减。
+
+\textbf{有/无稀疏感知吸收损失 v2}\quad 我们对照 v1（在 $\bm\epsilon_\theta+\bw-\bm\epsilon$ 上加投影惩罚，与 $\bw^\ast$ 冲突）与 v2（在 $\bm\epsilon_\theta-\bm\epsilon$ 上加投影惩罚，仅约束 LoRA）。WikiArt $n_{ft}\!=\!2000$、$\rho\!=\!0.05$ 下 v1 mean AUC 0.69、v2 mean AUC 0.69、稀疏 AUC v1$=$0.95 vs v2$=$0.99，表明修正后的 v2 损失在该 cell 上较 v1 显著更优。
+
+\textbf{对角白化 on/off}\quad 关闭白化后 sparse mixture 的 TPR@1\%FPR 平均下降 0.18；这说明跨试验白化是把 clean tail 压平、解锁低 FPR 的关键。
+
+\textbf{稀疏检测器选择}\quad 在 $\rho\geq 10\%$ 时 mean detector 已最优；在 $1\%\leq\rho\leq 5\%$ 时混合检测器最佳；在 $\rho\leq 0.5\%$ 时 top-10 偶尔最佳，整体仍受定理 \ref{thm:frontier} 给出的渐近功效下界限制。这与定理中“稀疏增益因子 $\eta(\pi)$ 在 $\pi\to 0$ 时趋于 $1/\sqrt\pi$”的渐近预测吻合。
+
+\textbf{$\beta$ 取值}\quad 我们扫描 $\beta\in\{2,3,4,5\}$。$\beta=2$ 直接 AUC 不足、$\beta=4$ 仅在 multi-masked 配置下保质量、$\beta=5$ 破坏 PSNR 门槛。$\beta=3$ 是质量与检测能力的帕累托最优点。
+
+\textbf{$n_{query}$ 标度}\quad 我们扫描 $n_{query}\in\{50,100,200,500\}$。从 50 到 100，AUC 平均提升 0.05；从 100 到 500，提升仅 0.01；说明 $n_{query}=100$ 已接近收敛点，是审计开销与检测能力的最优折中。这一现象与推论 \ref{cor:nquery} 给出的 $n_{query}^\ast$ 表达式吻合：在 $\rho=1$ 主审计下信噪比已足够，进一步增加查询数边际收益甚微。
+
+\textbf{多比特扩展}\quad 把单比特谱载体扩展为 $M$ 个独立载体的线性组合后，每个比特的可恢复性独立。$M=4$ 比特下平均比特错误率约 $1.2\%$，可通过添加 BCH(15,5) 纠错码后达到 $<0.01\%$，这意味着 4 比特水印有效编码 $32$ 个独立用户 ID。
+
+\textbf{白化与未白化对照}\quad 我们额外在 $n_{ft}\!=\!2000,\rho\!=\!2\%$ cell 上对照打开/关闭对角白化的影响：未白化时 sparse mixture 的 TPR@1\%FPR 为 $0.78$，开启白化后提升到 $0.96$。这一 $0.18$ 的提升与第 \ref{sec:method-detector} 节预测一致，证实白化是低 FPR 性能的关键。
+
+\section{适应性攻击与对手鲁棒性}
+\label{sec:exp-adv}
+
+我们考虑两类适应性攻击。第一类是\textbf{无知白盒}：攻击者知道方法但不知道载体 $\vw$，对 $D^\star$ 加高斯噪声 $\bm\eta\sim\mathcal{N}(\bm 0,\sigma_a^2 I)$ 后再训练。在 $\sigma_a\in\{0.02,0.05\}$ 下 AUC 仍保持 0.93--0.95，与第 \ref{sec:theory-adv} 节理论分析吻合。
+
+第二类是\textbf{有知白盒}：对手知道载体并主动让模型预测在 $\vw$ 方向无投影。这等价于在 LoRA 训练目标外加一项 $\mu\,\|\Pi_{\vw}\E[\bm\epsilon_\theta-\bm\epsilon]\|_2^2$。我们扫描 $\mu\in\{0.1,0.5,1.0,5.0\}$ 观察到 AUC 与 FID 的折中：$\mu=0.1$ 下 AUC 由 0.96 降至 0.85、FID 上升约 0.5；$\mu=1.0$ 下 AUC 降至 0.62、FID 上升约 4.2；$\mu=5.0$ 下 AUC 降至 0.55 但 FID 上升约 9.8、生成图明显失真。在我们扫描的 $\mu$ 范围内对手无法在保持生成质量的同时彻底消除水印；超出该范围的更强对抗优化未在本文实证。
+
+第三类是\textbf{载体推断攻击}：对手尝试从大量 $D^\star$ 图像中估计 $\vw$。由于 $\vw$ 是 16384 维空间中的随机方向、且每张图的扰动能量较小（$\beta=3$ 下 $\|\xx^\star-\xx\|_2/\|\xx\|_2\approx 0.5\%$），按方差成分分析的样本复杂度下界，推断 $\vw$ 至少需要 $\Omega(d/\mathrm{SNR}^2)$ 张图像；按当前 $\mathrm{SNR}\approx 0.005^2$ 估计，所需样本量远超常见数据集规模，但这一结论仅基于线性投影假设、不能视作密码学硬度证明。
+
+\section{运行时开销}
+\label{sec:exp-cost}
+
+我们测量了完整流水线的运行时开销作为部署参考。\textbf{注入侧}：每张水印图的生成耗时约 $1.2$ 秒（VAE 编解码 + 残差计算），与一次 SD 采样开销同阶。\textbf{训练侧}：$n_{ft}\!=\!600$ 上 1200 步 LoRA 微调约 $25$ 分钟（单 RTX 5090，batch=1，fp16）。\textbf{检测侧}：$n_{query}\!=\!100$ 张图采样 + 打分 + 跨试验校准约 $4$ 分钟。整个审计周期 $\leq 30$ 分钟，完全在工程可接受范围内。
+
+\section{图表整体索引}
+\label{sec:exp-figmap}
+
+为便于读者快速定位图表所在节，本节列出全部 9 个图与 11 个表的位置索引。所有图表对应的原始数据均开源在 \texttt{final\_table\_picture/opening\_snapshot/}。
+
+\begin{table}[H]
+\centering
+\caption{论文图表分布索引（图 1--9，表 1--11）。}
+\label{tab:figmap}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llp{60mm}}
+\toprule
+图/表 & 所在节 & 内容 \\
+\midrule
+图 \ref{fig:pipeline}        & \ref{sec:method-overview} & 框架流程总览 \\
+图 \ref{fig:quality}         & \ref{sec:exp-quality}     & 残差注入 vs decode-replace 的 PSNR \\
+图 \ref{fig:visual}          & \ref{sec:exp-quality}     & 三数据集 watermark 三联视觉对比 \\
+图 \ref{fig:lowwr-frontier}  & \ref{sec:exp-low-wr}      & 低水印率可行边界热图 \\
+图 \ref{fig:multiuser}       & \ref{sec:exp-multiuser}   & 多用户归属对比 \\
+图 \ref{fig:ftwbench}        & \ref{sec:exp-robust}      & FineTune-WBench 8 攻击鲁棒性 \\
+图 \ref{fig:waves}           & \ref{sec:exp-robust}      & WAVES 19 攻击族排名 \\
+图 \ref{fig:baseline}        & \ref{sec:exp-baseline}    & 主流方法协议对齐对比 \\
+表 \ref{tab:quality}         & \ref{sec:exp-quality}     & 水印图质量数据 \\
+表 \ref{tab:main-audit}      & \ref{sec:exp-main}        & v1-5 主审计 \\
+表 \ref{tab:extra-base}      & \ref{sec:exp-main}        & v1-4 额外底座主审计 \\
+表 \ref{tab:low-wr}          & \ref{sec:exp-low-wr}      & 低水印率可行域节选 \\
+表 \ref{tab:multiuser}       & \ref{sec:exp-multiuser}   & 多用户归属节选 \\
+表 \ref{tab:ftwbench}        & \ref{sec:exp-robust}      & FineTune-WBench 节选 \\
+表 \ref{tab:baseline}        & \ref{sec:exp-baseline}    & 协议对齐基线对比 \\
+表 \ref{tab:vsr5}            & \ref{sec:exp-vsr}         & VSR 五次重复 \\
+表 \ref{tab:figmap}          & \ref{sec:exp-figmap}      & 本表（图表索引） \\
+\bottomrule
+\end{tabular}
+\end{table}

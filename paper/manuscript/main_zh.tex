@@ -1,0 +1,633 @@
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue
+}
+
+\newtheorem{theorem}{定理}
+
+\newcommand{\vw}{\mathbf{v}_w}
+\newcommand{\bw}{\mathbf{b}_w}
+\newcommand{\zz}{\mathbf{z}}
+\newcommand{\xx}{\mathbf{x}}
+\newcommand{\EE}{\mathcal{E}}
+\newcommand{\DD}{\mathcal{D}}
+\newcommand{\R}{\mathbb{R}}
+
+\title{面向潜扩散模型微调的放射性追踪水印:\\基于谱载体优化、修正噪声目标与显式偏置注入}
+\author{匿名作者}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+针对第三方图像被用于扩散模型微调所引发的版权归属与训练数据来源证明问题，本文研究一种面向潜扩散模型的放射性追踪水印框架。与传统图像级扩散水印不同，本文目标并非仅在单张生成图像中嵌入可检测信号，而是在数据分发阶段预先标记训练样本，使得下游用户在对公开扩散模型进行微调后，其生成模型整体仍然保留可由数据所有者在黑盒条件下审计的统计特征。围绕这一问题，本文提出三项相互协同的核心机制：其一，基于扩散损失时间加权梯度协方差构造谱载体方向，以最大化信号在微调后的保留能力；其二，通过修正噪声目标（Modified Noise Target, MNT）在训练目标层面主动注入放射性偏移，而非依赖纯数据扰动的被动迁移；其三，提出显式水印偏置注入（Watermark Bias Injection, WBI），解决标准 LoRA 更新无法稳定表达全局常数偏移的结构性盲点。
+
+在 Stable Diffusion v1.4、200 组 COCO 图文对以及 5000 步微调配置下，本文方法在多个实验维度上取得稳定结果。基础有效性实验表明，在 LoRA rank 为 4、64 及全参数微调下，检测性能均达到 AUC = 1.0 与 TPR@1\%FPR = 100\%；在更具挑战的 LoRA rank = 16 条件下，AUC 仍达到 0.9182。机制消融实验显示，若移除 WBI，则检测几乎退化到随机水平，而加入 WBI 后 AUC 恢复到 0.9972，验证了本文提出的结构性解释。进一步地，在 15 类标准图像攻击中，13 类攻击下 AUC 保持为 1.0；在继续使用干净数据进行 5000 步微调后，检测均值虽由 11.72 下降至 6.73，但 AUC 全程保持 1.0，且衰减曲线与指数模型拟合良好。开放世界误报实验显示，对真实 COCO 照片的误报率为 0，对未水印的原始 Stable Diffusion 输出误报率约为 1\%。在自适应白盒攻击下，若攻击者掌握载体密钥，则在较小 LPIPS 预算内即可显著削弱检测；而在密钥未知的 key-blind 场景下，至少在 LPIPS 不超过 0.2 的范围内，AUC 始终维持 1.0。除此之外，本文还验证了多比特载荷的可解码性，8 比特与 16 比特两组实验均实现 100\% 比特准确率；在多用户归属实验中，从 3 用户到 $10^6$ 用户的随机载体空间均可保持 100\% 归属准确率。
+
+实验结果表明，本文所提出的放射性追踪框架不仅能够在黑盒条件下对嫌疑扩散模型进行高置信度归属证明，而且在鲁棒性、容量扩展、多用户支持与安全分析等方面均具有较好的完整性。该方法为生成式模型时代训练数据来源审计与版权保护提供了一条新的技术路径。
+\end{abstract}
+
+\noindent\textbf{关键词：}放射性水印；扩散模型；黑盒审计；LoRA 微调；数据来源追踪；模型归属证明
+
+\section{引言}
+
+潜扩散模型（Latent Diffusion Models, LDM）已成为当前文本到图像生成的重要技术路线\cite{Rombach2022LDM}。在开源基础模型广泛普及后，下游用户往往只需收集少量高价值图像，并通过参数高效微调方法如 LoRA\cite{Hu2022LoRA}，即可快速获得特定风格或特定语义域的定制生成器。这种便利性虽然极大降低了个性化模型开发门槛，但也带来了新的版权与合规风险：一旦付费图库、私有摄影作品或高价值授权图像被第三方用于训练定制扩散模型，数据所有者即便已经发现嫌疑模型的输出风格高度相似，仍然很难在仅具备黑盒查询权限的情况下证明其训练数据来源。
+
+现有扩散水印方法大体可分为两类。第一类是图像级扩散水印。Tree-Ring\cite{Wen2023TreeRing} 通过在初始噪声频域中写入环状模式实现检测；Gaussian Shading\cite{Yang2024GaussianShading} 将比特映射到高斯噪声分布；Stable Signature\cite{Fernandez2023StableSig} 通过微调 VAE 解码器来嵌入可提取签名；SERUM\cite{SERUM2026} 则统一了多种扩散图像水印方案并配套训练轻量检测器；ZoDiac\cite{ZoDiac2024} 进一步强调了面向攻击的鲁棒性。此类方法共同的特点是：水印信号存在于单张生成图像之中，重点解决图像传播、篡改与后处理后的可检测性问题。第二类是放射性数据追踪，即在训练数据中植入可迁移信号，使模型在完成训练后其输出中仍保留可供审计的残差信息。Sablayrolles 等\cite{Sablayrolles2020Radioactive} 首先在分类模型上提出 Radioactive Data 思路；Meintz 等\cite{Meintz2025Radioactive} 将这一问题扩展到扩散模型，并指出现有扩散图像水印在经过微调后几乎无法保留放射性；SERUM 也仅将 radioactivity 作为次级性质测量，在 SD 1.4 上报告了 52\%--77\% 的 TPR@1\%FPR。
+
+上述结果说明，真正困难的并不是“如何把水印写进一张图像”，而是“如何让水印信号穿过下游训练过程并固化到模型中”。如果仅在数据层对图像进行微弱扰动，微调过程往往会将其视作可忽略噪声，最终信号在模型参数中被平均掉或衰减掉。尤其是在 LoRA 场景下，这种困难更加明显。标准 LoRA 层输出为 $(W+BA)\xx$，其本质仍然是关于输入的线性函数，缺乏显式常数项。因此，当目标是让扩散去噪器学习一个与输入无关的固定偏移 $-\delta\vw$ 时，LoRA 在结构上并不擅长存储这一分量。本文正是从这一结构性盲点出发，提出面向潜扩散模型微调的放射性追踪方案。
+
+本文的整体思路是构造一个贯穿“数据分发---下游微调---黑盒审计”全过程的两阶段放射性框架。第一阶段 DM1 在数据分发之前完成，数据所有者在潜空间中寻找最适合沿训练梯度子空间迁移的谱载体方向，并在 VAE 潜变量上对训练样本进行一致扰动。第二阶段 DM2 在下游微调过程中完成：通过 MNT 将标准扩散训练目标从 $\boldsymbol{\epsilon}$ 改为 $\boldsymbol{\epsilon}-\delta\vw$，主动要求模型学习沿 $\vw$ 的固定偏移；同时引入 WBI 作为显式偏置参数，用于承载 LoRA 本身难以表达的常数型水印成分。最后，审计方只需对嫌疑模型进行黑盒查询，编码生成图像并对载体方向进行投影，即可基于统计检验给出是否使用过特定训练数据的判断。
+
+本文的主要贡献如下。
+\begin{enumerate}[leftmargin=2em]
+\item 提出一个面向潜扩散模型微调的放射性追踪框架，将数据分发、训练期信号放大与黑盒模型归属验证统一为同一套技术路径。
+\item 提出谱载体优化方法，将水印方向从随机扰动转化为与时间加权梯度协方差主方向对齐的最优载体，显著提升信号迁移与检测能力。
+\item 提出修正噪声目标与显式偏置注入两种机制，并给出 LoRA 结构盲点的解释：WBI 不是附属技巧，而是使固定水印偏移得以稳定存储的关键部件。
+\item 构建覆盖基础有效性、机制消融、参数扫描、多比特容量、图像鲁棒性、开放世界误报、持续微调衰减、自适应攻击与多用户归属的一整套实验评估体系，系统验证方法有效性与适用边界。
+\end{enumerate}
+
+\section{问题定义与威胁模型}
+
+\subsection{问题定义}
+
+设数据所有者持有训练样本集合 $\mathcal{D}=\{(\xx_j,c_j)\}_{j=1}^{N}$，其中 $\xx_j$ 为图像，$c_j$ 为文本描述。数据所有者在向第三方分发数据之前，使用秘密载体 $\vw$ 对样本进行潜空间标记，得到带水印样本集合 $\widetilde{\mathcal{D}}$。下游用户使用 $\widetilde{\mathcal{D}}$ 对公开潜扩散模型进行 LoRA 微调或全参数微调，得到嫌疑模型 $\epsilon_\theta'$。审计方只能通过文本提示词查询该嫌疑模型并获得输出图像，不能访问其参数、训练日志和中间特征。本文的目标是在这种黑盒条件下，根据输出图像统计特征判断 $\epsilon_\theta'$ 是否使用过带有特定秘密载体 $\vw$ 的训练数据。
+
+\subsection{参与方与能力假设}
+
+本文考虑三类参与方：
+\begin{itemize}[leftmargin=2em]
+\item \textbf{数据所有者}：负责生成秘密载体 $\vw$、标记数据并保存载体与审计参数。
+\item \textbf{下游用户/潜在攻击者}：能够自由选择微调方式、LoRA rank、学习率、训练步数、提示词集合，甚至在完成带水印数据微调后继续使用干净数据追加训练。
+\item \textbf{审计方}：代表数据所有者对嫌疑模型进行黑盒查询并根据输出图像执行检测。
+\end{itemize}
+
+攻击者默认\textbf{不知道}秘密载体 $\vw$，但知道算法设计、损失形式、VAE 编码器与检测统计结构，这符合 Kerckhoffs 原则下“算法公开、密钥保密”的安全建模方式。本文同时单独分析密钥泄露时的最坏情形，即 key-aware 白盒攻击。
+
+\subsection{目标性质与非目标}
+
+本文方法追求四类目标性质：
+\begin{enumerate}[leftmargin=2em]
+\item \textbf{有效性}：带水印数据完成微调后，模型输出在黑盒条件下可稳定检测。
+\item \textbf{鲁棒性}：检测应尽量抵抗常见图像后处理以及一定长度的继续微调。
+\item \textbf{安全性}：在载体未知时，攻击者难以低失真去除水印；在载体泄露时，应如实呈现方法边界。
+\item \textbf{可扩展性}：系统应能支持多比特载荷和多用户归属，而非仅能做二元判别。
+\end{enumerate}
+
+与此同时，本文\textbf{不}声称已经解决以下问题：跨架构蒸馏、权重剪枝、模型合并、从 UNet 到 DiT 的直接泛化，以及并发多数据所有者共同标记同一训练集的联合水印干扰。这些问题将在讨论与展望中说明。
+
+\section{方法}
+
+\subsection{整体框架}
+
+本文方法由三个部分组成。第一部分是 DM1（Data Marking），即在数据分发前构造谱载体并对潜变量施加一致扰动；第二部分是 DM2（训练期水印内化），即通过 MNT 与 WBI 让模型在训练中主动吸收水印信号；第三部分是黑盒检测，即对嫌疑模型输出图像编码后计算投影统计量并完成显著性检验。整体流程如算法 \ref{alg:framework} 所示。
+
+\begin{algorithm}[H]
+\caption{放射性追踪水印框架}
+\label{alg:framework}
+\textbf{输入：}训练图像集合 $\{\xx_j\}_{j=1}^N$、文本条件 $\{c_j\}_{j=1}^{N}$、VAE 编码器 $\EE$、解码器 $\DD$、注入强度 $\beta$、训练期偏移强度 $\delta$。\\
+\textbf{输出：}带水印样本集合、嫌疑模型的可审计统计特征。\\
+\begin{algorithmic}[1]
+\STATE 对每个样本编码得到潜变量 $\zz_j=\EE(\xx_j)$。
+\STATE 根据扩散损失关于潜变量的梯度，构造时间加权梯度协方差矩阵 $G_w$。
+\STATE 取 $G_w$ 主特征向量作为谱载体 $\vw$。
+\STATE 执行数据侧标记：$\widetilde{\zz}_j=\zz_j+\beta\vw$，再解码得到 $\widetilde{\xx}_j=\DD(\widetilde{\zz}_j)$。
+\STATE 使用带水印样本对公开扩散模型执行微调，训练目标改为 $\boldsymbol{\epsilon}-\delta\vw$。
+\STATE 在去噪器输出端增加显式偏置参数 $\bw$，联合优化 LoRA 参数与 $\bw$。
+\STATE 审计时，使用提示词查询嫌疑模型得到生成图像 $\{\xx^{(i)}\}$。
+\STATE 编码输出图像并计算分数 $s_i=\langle \EE(\xx^{(i)})-\boldsymbol{\mu}_{\text{clean}},\vw\rangle$。
+\STATE 对 $\{s_i\}$ 进行 Welch $t$ 检验，若显著高于阈值，则判定嫌疑模型使用过对应带水印数据。
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{谱载体优化}
+
+随机扰动方向往往把能量均匀分散到高维潜空间的全部坐标，而这些坐标中只有极小一部分能够在下游训练过程中有效影响去噪器参数。为使信号尽可能沿“最容易被训练吸收”的方向迁移，本文首先计算扩散损失关于潜变量的梯度。对每个样本、每个采样时刻 $t$，有
+\begin{equation}
+\mathbf{g}_{j,t}=\nabla_{\zz_j} L_t(\zz_j,\boldsymbol{\epsilon},t,c_j).
+\end{equation}
+在此基础上构造时间加权梯度协方差：
+\begin{equation}
+G_w=\frac{1}{N}\sum_{j=1}^{N}\sum_{t\in\mathcal{T}} w(t)\,\mathbf{g}_{j,t}\mathbf{g}_{j,t}^{\top},
+\end{equation}
+其中 $w(t)=\sqrt{1-\bar{\alpha}_t}$ 用于提升中间时间步的影响权重。随后取其主特征向量作为秘密载体：
+\begin{equation}
+\vw=\arg\max_{\|\mathbf{v}\|=1}\mathbf{v}^{\top}G_w\mathbf{v}.
+\end{equation}
+得到载体后，对所有训练样本施加一致方向的潜空间偏移：
+\begin{equation}
+\widetilde{\zz}_j=\zz_j+\beta \vw,\qquad \widetilde{\xx}_j=\DD(\widetilde{\zz}_j).
+\end{equation}
+这种一致性扰动使得信号在后续训练中可以跨样本累积，而不会像随机图像噪声那样在训练平均中被抵消。
+
+\subsection{修正噪声目标（MNT）}
+
+如果仅依赖数据层扰动，信号在 LoRA 微调后的保留能力很弱。本文在训练目标层面进一步施加主动偏移。标准扩散训练中，去噪器学习预测噪声 $\boldsymbol{\epsilon}$，即最小化
+\begin{equation}
+L_{\text{orig}}=\mathbb{E}\big[\|\epsilon_\theta(\zz_t,t,c)-\boldsymbol{\epsilon}\|^2\big].
+\end{equation}
+本文将目标改为
+\begin{equation}
+\boldsymbol{\epsilon}'=\boldsymbol{\epsilon}-\delta \vw,
+\end{equation}
+从而得到
+\begin{equation}
+L_{\text{MNT}}=\mathbb{E}\big[\|\epsilon_\theta(\zz_t,t,c)-(\boldsymbol{\epsilon}-\delta\vw)\|^2\big].
+\end{equation}
+这意味着模型在保持原有去噪能力的同时，被要求额外学习一个沿 $\vw$ 的系统性偏移。此处 $\delta$ 控制偏移强度，也是实验中需要单独扫描的重要参数。
+
+\subsection{显式水印偏置注入（WBI）}
+
+MNT 虽然在训练目标中引入了常数偏移，但标准 LoRA 的低秩更新形式 $(W+BA)\xx$ 不含显式常数项，难以稳定表达一个与输入、时间步和文本条件都无关的固定偏置。因此，本文在去噪器输出端增加显式偏置参数：
+\begin{equation}
+\hat{\boldsymbol{\epsilon}}=\epsilon_\theta(\zz_t,t,c)+\bw.
+\end{equation}
+此时训练目标变为使 $\hat{\boldsymbol{\epsilon}}$ 拟合 $\boldsymbol{\epsilon}-\delta\vw$。优化过程中，LoRA 参数主要负责输入相关的去噪修正，而 $\bw$ 负责吸收输入无关的常数型水印分量。也正是在这一点上，本文区别于仅依赖数据层迁移的被动 radioactivity 方案。
+
+\subsection{黑盒检测}
+
+设审计方用 $n$ 个提示词向嫌疑模型查询得到输出图像 $\{\xx^{(i)}\}_{i=1}^{n}$，并以干净模型样本均值 $\boldsymbol{\mu}_{\text{clean}}$ 作为参考中心，则每幅图像的检测分数定义为
+\begin{equation}
+s_i=\langle \EE(\xx^{(i)})-\boldsymbol{\mu}_{\text{clean}}, \vw \rangle.
+\end{equation}
+进一步计算样本均值 $\bar{s}$、样本方差 $\hat{\sigma}^2$，得到 Welch $t$ 统计量：
+\begin{equation}
+t=\frac{\bar{s}}{\hat{\sigma}/\sqrt{n}}.
+\end{equation}
+若在给定显著性水平 $\alpha$ 下 $t$ 超过阈值，则拒绝“模型未使用目标数据”的零假设，从而给出归属证明。该过程不访问模型参数，也不要求反演扩散过程，具有纯黑盒审计优势。
+
+\section{理论分析}
+
+本文围绕“为什么单纯数据扰动难以迁移”“为什么继续训练后信号会衰减”“为什么未知载体时难以低成本去除水印”这三个问题，给出理论层面的解释。
+
+\begin{theorem}[纯数据水印的保留上界]
+对于潜空间维度为 $d$ 的扩散模型，若仅通过幅度为 $\rho$ 的数据层扰动实现水印，经过 rank 为 $r$ 的 LoRA 微调后，其信噪比满足
+\begin{equation}
+\mathrm{SNR}_{\mathrm{data}} \le \rho\cdot\sqrt{r/d}\cdot\sqrt{N}.
+\end{equation}
+当 $r=16$、$d=16384$ 时，保留系数 $\sqrt{r/d}\approx0.031$，意味着超过 96\% 的注入能量会在参数化子空间投影中被损失。
+\end{theorem}
+
+该定理说明，仅在数据层对潜变量进行扰动，并不足以保证信号在 LoRA 微调中稳定保留，这为本文引入 MNT 提供了理论动机。
+
+\begin{theorem}[继续微调下的衰减上界]
+设水印信号强度记为 $S(T)$，在学习率 $\eta$ 的干净数据继续微调下，若局部二次近似成立，则
+\begin{equation}
+S(T)\le S(0)\exp(-\eta\lambda_w T),
+\end{equation}
+其中 $\lambda_w=\vw^{\top}H\vw$，$H$ 为训练损失在当前参数点处的 Hessian。
+\end{theorem}
+
+该结果表明信号强度应沿训练步数呈指数衰减，这与后续实验中观测到的指数拟合优于幂律拟合是一致的。
+
+\begin{theorem}[水印去除的质量耦合]
+对 rank 为 $r$ 的 LoRA 微调模型，若攻击者试图在保持模型容量结构不变的前提下，将水印信号压缩为原来的 $(1-\gamma)$，则至少需付出
+\begin{equation}
+\Delta \mathrm{MSE}\ge \frac{(1-\gamma)^2\delta^2r}{d(d-r)}
+\end{equation}
+的均方误差代价。
+\end{theorem}
+
+这一结果并不意味着载体泄露时模型仍然安全，而是说明在载体未知的情形下，攻击者必须把扰动能量分散到整个高维潜空间，导致效率显著下降；而一旦载体泄露，最优攻击便会集中沿目标方向投影，去除难度骤减。
+
+\section{实验设置}
+
+\subsection{基础设置}
+
+本文所有主实验均基于 Stable Diffusion v1.4\cite{Rombach2022LDM} 实现，潜空间维度为 $d=4\times64\times64=16384$。训练数据采用 200 组 COCO 图像与文本描述对\cite{COCO2014}。除单独说明外，默认微调配置为 LoRA rank = 16，学习率 $5\times 10^{-5}$，总优化步数 5000，推理使用 50 步 DDIM，采样分辨率为 $512\times512$。默认数据侧潜变量注入强度为 $\beta=3.0$，训练期修正噪声目标强度为 $\delta=5.0$。检测阶段默认从嫌疑模型生成 100 张图像，与 100 张干净对照输出共同计算 Welch $t$ 检验、AUC 与 TPR@1\%FPR。
+
+\subsection{评测维度}
+
+为尽可能完整地证明方法有效性，本文将实验划分为九个维度：
+\begin{enumerate}[leftmargin=2em]
+\item 不同微调配置下的检测有效性；
+\item WBI 必要性消融；
+\item 谱载体与随机载体对照；
+\item 参数扫描，包括 $\delta$ 的粗粒度与细粒度扫描；
+\item 数据侧视觉质量与多比特容量；
+\item 15 类图像级鲁棒性攻击；
+\item 开放世界误报率与对照试验；
+\item 持续使用干净数据继续微调后的衰减；
+\item key-aware / key-blind 自适应白盒攻击，以及多用户归属。
+\end{enumerate}
+
+\section{实验结果与分析}
+
+\subsection{基础有效性与主配置表现}
+
+表 \ref{tab:core} 总结了本文方法在不同微调配置下的检测表现。首先，若仅在 DM1 阶段完成潜空间标记而尚未微调，则直接在数据上即可得到 AUC = 1.0 与 $t=74.65$ 的强信号。其次，在引入 MNT 后，LoRA rank = 4、64 以及全参数微调下，检测性能均达到 AUC = 1.0 和 TPR@1\%FPR = 100\%。在更具挑战的 LoRA rank = 16 场景中，AUC 降至 0.9182，但仍明显高于无水印基线。若将 $\delta$ 置为 0，即移除 MNT，则 AUC 仅为 0.5495，接近随机判别。该结果说明：本文方法的关键不在于“数据已经被改动”，而在于训练过程中是否主动把偏移真正内化到了模型中。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+配置 & AUC & TPR@1\% & $t$ 统计量 & 均值分数 \\
+\midrule
+DM1 直接检测（未微调） & 1.0000 & 1.00 & 74.65 & 9.07 \\
+LoRA $r=4,\ \delta=5$ & 1.0000 & 1.00 & 38.14 & 9.25 \\
+LoRA $r=16,\ \delta=5$ & 0.9182 & 0.61 & 11.43 & 2.88 \\
+LoRA $r=64,\ \delta=5$ & 1.0000 & 1.00 & 40.21 & 10.05 \\
+全参数微调，$\delta=5$ & 1.0000 & 1.00 & 41.61 & 7.69 \\
+\midrule
+LoRA $r=16,\ \delta=0$ & 0.5495 & 0.02 & 1.16 & 0.21 \\
+\bottomrule
+\end{tabular}
+\caption{不同微调配置下的基础检测效果。}
+\label{tab:core}
+\end{table}
+
+\subsection{WBI 必要性消融}
+
+表 \ref{tab:wbi} 给出了 WBI 消融结果。仅使用 MNT 而不引入 WBI 时，AUC 仅为 0.5532，TPR@1\%FPR 为 0；加入 WBI 后，AUC 迅速提升到 0.9972，TPR@1\%FPR 达到 0.96；而干净模型基线的 AUC 为 0.5720。该结果非常关键，因为它表明本文并不是简单地“调了一个更强的噪声目标”，而是确实利用 WBI 修复了 LoRA 对常数项表达能力不足的结构性问题。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+设置 & AUC & TPR@1\% & $t$ 统计量 \\
+\midrule
+仅 MNT（无 WBI） & 0.5532 & 0.00 & 0.95 \\
+MNT + WBI & 0.9972 & 0.96 & 19.34 \\
+干净模型 & 0.5720 & 0.00 & 1.23 \\
+\bottomrule
+\end{tabular}
+\caption{WBI 必要性消融实验。}
+\label{tab:wbi}
+\end{table}
+
+\subsection{谱载体相对随机载体的优势}
+
+表 \ref{tab:carrier} 对比了谱载体与随机载体。谱载体达到 AUC = 1.0、$t=53.49$，而随机载体仅有 AUC = 0.9263、$t=13.23$、TPR@1\%FPR = 0.64。二者在 $t$ 统计量上相差约四倍，说明与梯度协方差主方向对齐确实能显著提高微调后信号保留强度。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+载体类型 & AUC & TPR@1\% & $t$ 统计量 & 均值分数 \\
+\midrule
+谱载体（本文） & 1.0000 & 1.00 & 53.49 & 11.08 \\
+随机载体 & 0.9263 & 0.64 & 13.23 & 2.30 \\
+\bottomrule
+\end{tabular}
+\caption{谱载体与随机载体对照。}
+\label{tab:carrier}
+\end{table}
+
+\subsection{与 SERUM 的 radioactivity 对比}
+
+SERUM\cite{SERUM2026} 是目前公开文献中少数报告扩散模型 radioactivity 指标的方法，其在 SD 1.4 上报告的 TPR@1\%FPR 约为 52.30\%（LoRA）和 77.12\%（全参数微调）。相比之下，本文在 LoRA $r=4$、$r=64$ 以及全参数微调场景中均达到 100\% 的 TPR@1\%FPR。需要强调的是，本文方法并非简单复制图像级扩散水印，而是通过 MNT 与 WBI 主动放大了模型层信号，因此比较重点在于“微调后模型是否还能带有水印痕迹”，而非单张图像上的可解码性。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+方法 & 适配方式 & TPR@1\%FPR \\
+\midrule
+SERUM\cite{SERUM2026} & LoRA & 52.30\% \\
+SERUM\cite{SERUM2026} & 全参数微调 & 77.12\% \\
+\midrule
+本文方法 & LoRA $r=4$ & 100\% \\
+本文方法 & LoRA $r=64$ & 100\% \\
+本文方法 & 全参数微调 & 100\% \\
+\bottomrule
+\end{tabular}
+\caption{与 SERUM 的放射性能力对比。}
+\label{tab:serum}
+\end{table}
+
+\subsection{参数扫描：$\delta$ 的粗粒度与细粒度分析}
+
+MNT 强度 $\delta$ 决定了训练目标中沿秘密载体方向的偏移程度。表 \ref{tab:delta_coarse} 显示，当 $\delta = 0$ 时，模型几乎不可检测，AUC 仅为 0.5013；一旦 $\delta$ 增加至 1.0，AUC 即达到 1.0，且随着 $\delta$ 增大，$t$ 统计量与均值分数继续稳步上升。表 \ref{tab:delta_refined} 则进一步对低 $\delta$ 区间进行细粒度扫描，结果表明在 $\delta = 0.1$ 时检测就已达到 AUC = 1.0。这一结果说明，MNT 对有效性提升极其关键，而所需偏移强度并不一定很大。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrr}
+\toprule
+$\delta$ & AUC & TPR@1\% & $t$ 统计量 \\
+\midrule
+0.0 & 0.5013 & 0.05 & -0.18 \\
+1.0 & 1.0000 & 1.00 & 37.87 \\
+2.0 & 1.0000 & 1.00 & 41.75 \\
+5.0 & 1.0000 & 1.00 & 43.57 \\
+10.0 & 1.0000 & 1.00 & 53.81 \\
+20.0 & 1.0000 & 1.00 & 62.84 \\
+\bottomrule
+\end{tabular}
+\caption{$\delta$ 的粗粒度扫描结果。}
+\label{tab:delta_coarse}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrr}
+\toprule
+$\delta$ & AUC & TPR@1\% & $t$ 统计量 \\
+\midrule
+0.0 & 0.5276 & 0.07 & 0.85 \\
+0.1 & 1.0000 & 1.00 & 33.41 \\
+0.25 & 1.0000 & 1.00 & 35.34 \\
+0.5 & 1.0000 & 1.00 & 33.81 \\
+0.75 & 1.0000 & 1.00 & 35.35 \\
+1.0 & 1.0000 & 1.00 & 35.46 \\
+\bottomrule
+\end{tabular}
+\caption{$\delta$ 在低强度区间的细粒度扫描结果。}
+\label{tab:delta_refined}
+\end{table}
+
+\subsection{多比特放射性扩展}
+
+单载体放射性检测解决的是“一比特所有权证明”问题，即判定某个嫌疑模型是否使用过目标数据。如果希望进一步恢复“这批数据属于谁”“对应哪条版权登记信息”，则需要把单一载体推广为多载体载荷信道。本文采用的设计不是为每一比特训练一个独立模型，而是在同一个模型中构造一组两两正交的秘密载体 $\{\vw_k\}_{k=1}^{K}$，并把编码后的双极性比特 $c_k\in\{-1,+1\}$ 叠加成一个复合载体
+\begin{equation}
+\vw_{\text{payload}}
+=\frac{\sum_{k=1}^{K}\alpha_k c_k \vw_k}
+{\left\|\sum_{k=1}^{K}\alpha_k c_k \vw_k\right\|}.
+\end{equation}
+其中 $\alpha_k$ 为比特权重，本文默认取 1。训练时，把 MNT 目标从单载体版本的 $\bm{\epsilon}-\delta\vw$ 改写为
+\begin{equation}
+\bm{\epsilon}_{\text{target}}
+=\bm{\epsilon}-\delta_{\text{eff}} \vw_{\text{payload}},
+\end{equation}
+其中 $\delta_{\text{eff}}$ 按复合载体范数重新缩放，以保持每一比特的有效注入强度近似不变。由于 WBI 仍然负责承载输入无关的常数偏移，训练后有
+\begin{equation}
+\bw \approx - \delta_{\text{eff}} \vw_{\text{payload}}.
+\end{equation}
+再由 DDIM 采样对常数偏置的线性累积性质，可得最终生成潜变量满足
+\begin{equation}
+\E[\EE(\xx^{\text{gen}})-\bm{\mu}_{\text{clean}}]
+\approx A(T)\sum_{k=1}^{K}\alpha_k c_k \vw_k,
+\end{equation}
+其中 $A(T)$ 为仅与采样步数有关的累积系数。于是，对任一正交载体 $\vw_k$ 做投影即可得到近似独立的标量子信道
+\begin{equation}
+y_k=\langle \EE(\xx^{\text{gen}})-\bm{\mu}_{\text{clean}},\vw_k\rangle
+=A(T)\alpha_k c_k+\eta_k.
+\end{equation}
+在模型级黑盒解码时，审计方只需对很多张生成图像求平均，即得
+\begin{equation}
+\bar{y}_k=\frac{1}{n}\sum_{i=1}^{n}y_{i,k},
+\end{equation}
+然后通过符号判决或软信息判决恢复每一比特。本文进一步把原始语义组织为“规范 payload + 文本恢复”两层结构：主 payload 采用
+\begin{equation}
+\text{ownerID} \ \| \ \text{version} \ \| \ \text{textHash} \ \| \ \text{CRC},
+\end{equation}
+其中 ownerID 用于版权登记映射，version 表示协议版本，textHash 用于校验登记文本是否匹配，CRC 用于完整性验证。这样设计的优点是：主文理论上只需证明固定长度 payload 的可靠恢复；人类可读的版权文本则通过 ownerID 查询注册表恢复，从而避免“直接嵌入长文本”带来的载荷膨胀问题。与此同时，本文保留了一个较弱但更直观的单图 witness 解码模式：通过把多个正交子载体分组绑定到一个逻辑比特上，对单张图像的局部投影进行组内投票，再配合重复码和 CRC 实现低码率见证式恢复。需要强调的是，单图 witness 解码并不是本文的主安全结论，真正具有严格审计意义的仍然是模型级黑盒多图统计解码。
+
+在当前版本中，本文已将多比特实验从早期的 8/16 比特原型，扩展为一套统一的 SOTA 协议：一方面，以 \textbf{raw capacity benchmark} 系统扫描 $64/128/256/512$ 个 logical bits，并在查询预算 $n\in\{10,20,50,100,200,500\}$ 下报告 BER、payload success、CRC pass rate 与 LLR 统计；另一方面，以 \textbf{canonical payload benchmark} 单独评估
+\[
+\text{ownerID}\ \|\ \text{version}\ \|\ \text{textHash}\ \|\ \text{CRC}
+\]
+这一规范载荷及其文本恢复链路；此外，再以 \textbf{closed-set / open-set owner attribution} 协议评估真实用户归属、开放集误报与大规模候选空间下的 top-$k$ 归属行为。也就是说，本文现在区分了三件不同但相关的事情：\textbf{容量上限}、\textbf{语义 payload 恢复} 与 \textbf{用户归属}。三者共享同一组 prompts、同一查询预算和同一质量报告，从而避免把“比特多了”和“用户多了”混写成一个模糊的容量概念。下面给出的 8/16 比特结果因此应理解为\textbf{早期原型 sanity check}，用于说明 payload 通道本身确实可行；而更大容量和更严格归属协议则由新的统一实验套件统一导出。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+LoRA 配置 & 保留率最小值 & 保留率最大值 & 保留率均值 & AUC \\
+\midrule
+$r=4$ & 0.9916 & 1.0020 & 0.9965 & 0.9976 \\
+$r=16$ & 0.9886 & 1.0011 & 0.9955 & 0.9976 \\
+$r=64$ & 0.9855 & 1.0044 & 0.9952 & 0.9976 \\
+\bottomrule
+\end{tabular}
+\caption{多带载荷在不同 LoRA rank 下的保留率。}
+\label{tab:retention}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+载荷规模 & 比特准确率 & 正确比特数 & 最大互余弦 & 是否正交 \\
+\midrule
+8 比特 & 1.0000 & 8/8 & $8.02\times 10^{-18}$ & 是 \\
+16 比特 & 1.0000 & 16/16 & $1.08\times 10^{-17}$ & 是 \\
+\bottomrule
+\end{tabular}
+\caption{多比特载荷解码的早期原型验证结果。该表仅作为 payload 通道可行性的 sanity check；更高容量的 $64/128/256/512$ logical-bit 扫描、规范 payload 恢复、query-budget 曲线以及 closed/open-set owner attribution 均由新的统一实验套件单独导出。}
+\label{tab:capacity}
+\end{table}
+
+\subsection{数据侧视觉质量}
+
+数据侧标记强度会直接影响训练样本与原始图像之间的视觉差异。当前主配置下，100 对图像的平均 PSNR 为 27.45 dB，标准差为 3.01 dB；平均 LPIPS 为 0.0585，标准差为 0.0223，如表 \ref{tab:quality} 所示。该结果说明本文水印不是“完全无代价”的，但在潜空间注入模式下，扰动仍处于较弱且分散的感知范围之内。若后续补充更完整的 FID/CLIP 评估，将有助于进一步说明模型输出质量是否与无水印模型保持一致。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+指标 & 均值 & 标准差 & 最小值 & 最大值 \\
+\midrule
+PSNR / dB & 27.4491 & 3.0066 & 19.2485 & 33.4462 \\
+LPIPS & 0.0585 & 0.0223 & 0.0214 & 0.1303 \\
+\bottomrule
+\end{tabular}
+\caption{数据侧标记图像相对于干净图像的质量统计。}
+\label{tab:quality}
+\end{table}
+
+\subsection{15 类图像攻击鲁棒性}
+
+本文对 15 类标准图像后处理攻击进行了系统测试。总体而言，在 JPEG 压缩、高斯噪声、模糊、缩放、亮度变化、对比度变化、颜色扰动和复合攻击等 13 类场景下，AUC 均保持为 1.0；只有旋转 25 度和裁剪 75\% 两类强几何扰动显著削弱检测，AUC 分别下降到 0.7624 和 0.4904。需要指出的是，在本文威胁模型下，审计方通常直接从嫌疑模型生成新图像，而不是对已有带水印图像进行多轮几何篡改，因此这两类攻击并不是最核心的风险点。
+
+\begin{table}[H]
+\centering
+\scriptsize
+\begin{tabular}{llrrr}
+\toprule
+类别 & 攻击 & AUC & TPR@1\% & PSNR \\
+\midrule
+\multirow{3}{*}{压缩} 
+& JPEG $q=25$ & 1.0000 & 1.00 & 29.60 \\
+& JPEG $q=50$ & 1.0000 & 1.00 & 31.77 \\
+& JPEG $q=75$ & 1.0000 & 1.00 & 33.91 \\
+\midrule
+\multirow{3}{*}{噪声}
+& 高斯噪声 $\sigma=0.02$ & 1.0000 & 1.00 & 34.07 \\
+& 高斯噪声 $\sigma=0.05$ & 1.0000 & 1.00 & 26.28 \\
+& 高斯噪声 $\sigma=0.10$ & 1.0000 & 1.00 & 20.48 \\
+\midrule
+\multirow{2}{*}{滤波}
+& 高斯模糊 $r=1$ & 1.0000 & 1.00 & 29.32 \\
+& 高斯模糊 $r=4$ & 1.0000 & 1.00 & 21.47 \\
+\midrule
+\multirow{3}{*}{几何}
+& 旋转 $25^\circ$ & 0.7624 & 0.04 & 7.34 \\
+& 裁剪 75\% & 0.4904 & 0.00 & 10.75 \\
+& 缩放 $0.5\times$ & 1.0000 & 1.00 & 30.88 \\
+\midrule
+\multirow{3}{*}{光度}
+& 亮度 $\times 1.5$ & 1.0000 & 1.00 & 14.29 \\
+& 对比度 $\times 1.5$ & 1.0000 & 1.00 & 20.90 \\
+& 颜色扰动 & 1.0000 & 1.00 & 26.54 \\
+\midrule
+复合 & JPEG+噪声+缩放 & 1.0000 & 1.00 & 30.55 \\
+\bottomrule
+\end{tabular}
+\caption{15 类标准图像攻击下的检测鲁棒性。}
+\label{tab:robustness}
+\end{table}
+
+\subsection{开放世界误报率与对照试验}
+
+仅有“阳性样本检测强”并不足以说明系统可以真正用于模型审计，更重要的是在真实开放世界负样本上误报要低。表 \ref{tab:fpr} 给出了开放世界误报率。结果表明，在 1\% 阈值下，真实 COCO 照片的误报率为 0，干净训练图像与未加水印的 Stable Diffusion 输出误报率均约为 1\%，与理论显著性阈值一致。随机载体图像的误报率略高，但均值分数依然接近 0。与此同时，阳性样本均值分数为 9.3865，显著高于所有负样本来源。
+
+除了开放世界误报实验外，本文还对 10 组独立对照试验进行了统计，得到平均 AUC 仅为 0.5231，平均 $t$ 统计量约为 0.65，说明在无真实目标载体条件下，系统不会稳定地产生虚假放射性证据。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+负样本来源 & 样本数 & FPR@1\% & 均值分数 \\
+\midrule
+干净训练图像 & 100 & 0.01 & 0.2036 \\
+随机载体图像 & 100 & 0.04 & 0.2725 \\
+COCO 真实照片 & 100 & 0.00 & 0.2139 \\
+未水印 SD 输出 & 100 & 0.01 & 0.0366 \\
+\midrule
+阳性样本（带水印） & 100 & --- & 9.3865 \\
+\bottomrule
+\end{tabular}
+\caption{开放世界误报率与阳性分数对照。}
+\label{tab:fpr}
+\end{table}
+
+\subsection{继续微调下的衰减曲线}
+
+攻击者在使用带水印数据完成初始微调后，还可能继续使用干净数据追加训练，希望通过“冲洗”方式消除信号。表 \ref{tab:decay} 给出了从 0 步到 5000 步继续微调的细粒度结果。可以看到，均值分数确实从 11.72 下降到 6.73，下降幅度约为 43\%，但 AUC 在所有检查点均保持 1.0，TPR@1\%FPR 也始终为 1.0。对衰减曲线拟合后，指数模型的 $R^2=0.8760$，明显优于幂律拟合，估计半衰期约为 5323 步。该结果与理论分析一致，说明水印会衰减，但并不会在短时间内被自然训练迅速抹除。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrr}
+\toprule
+继续训练步数 & 均值分数 & $t$ 统计量 & AUC \\
+\midrule
+0 & 11.7218 & 38.54 & 1.0000 \\
+100 & 14.1380 & 63.11 & 1.0000 \\
+200 & 12.7971 & 45.15 & 1.0000 \\
+500 & 13.6741 & 51.85 & 1.0000 \\
+1000 & 11.0761 & 39.90 & 1.0000 \\
+2000 & 11.4745 & 42.03 & 1.0000 \\
+5000 & 6.7291 & 26.97 & 1.0000 \\
+\bottomrule
+\end{tabular}
+\caption{持续使用干净数据微调后的水印衰减。指数拟合半衰期约为 5323 步。}
+\label{tab:decay}
+\end{table}
+
+\subsection{自适应白盒攻击：key-aware 与 key-blind}
+
+表 \ref{tab:adaptive} 给出了 quality-bounded 自适应白盒攻击结果。在 key-aware 场景下，攻击者知道载体方向 $\vw$，因此可以直接沿检测统计最敏感的方向优化图像。在 LPIPS = 0.01 时，AUC 已从 1.0 降至 0.8386；当 LPIPS 增加到 0.05 时，AUC 几乎完全失效，仅为 0.0268；继续增加预算后可降至 0。与之对比，在 key-blind 场景下，攻击者虽然知道算法结构、VAE 编码器和干净均值，但不知道秘密载体，只能执行最小化 $\|\EE(\xx')-\mu_{\text{clean}}\|_2$ 的盲攻击。实验表明，当 LPIPS 预算不超过 0.2 时，AUC 始终保持 1.0。这一强烈不对称性说明：本文方法的安全核心确实建立在秘密载体保密之上。
+
+\begin{table}[H]
+\centering
+\scriptsize
+\begin{tabular}{llrrr}
+\toprule
+模式 & LPIPS 上限 & AUC & TPR@1\% & 平均 PSNR \\
+\midrule
+\multirow{6}{*}{key-aware}
+& 0.01 & 0.8386 & 0.66 & 79.05 \\
+& 0.02 & 0.4316 & 0.24 & 57.00 \\
+& 0.05 & 0.0268 & 0.00 & 39.94 \\
+& 0.10 & 0.0000 & 0.00 & 36.14 \\
+& 0.15 & 0.0000 & 0.00 & 33.77 \\
+& 0.20 & 0.0000 & 0.00 & 31.65 \\
+\midrule
+\multirow{6}{*}{key-blind}
+& 0.01 & 1.0000 & 1.00 & 89.70 \\
+& 0.02 & 1.0000 & 1.00 & 67.86 \\
+& 0.05 & 1.0000 & 1.00 & 42.39 \\
+& 0.10 & 1.0000 & 1.00 & 36.82 \\
+& 0.15 & 1.0000 & 1.00 & 34.06 \\
+& 0.20 & 1.0000 & 1.00 & 32.07 \\
+\bottomrule
+\end{tabular}
+\caption{key-aware 与 key-blind 自适应攻击对比。}
+\label{tab:adaptive}
+\end{table}
+
+进一步地，攻击者若尝试通过随机搜索估计秘密载体方向，现有结果同样不支持其高效成功。对 200 个候选方向进行搜索时，最优余弦相似度仅为 0.0247，几乎与理论上随机最大对齐上界 0.0254 相当，说明简单随机搜索或少量输出上的 PCA 很难逼近真实载体。
+
+\subsection{多用户归属与大规模容量}
+
+本文进一步考察了多用户归属能力。首先，在真实训练的 3 用户场景下，三个数据所有者对应的模型均能被正确归属，准确率为 100\%。其次，在固定真实载体不变的前提下，向载体池中逐步加入 10、100、1000、10000、100000 与 $10^6$ 个随机伪载体，检查真实载体分数是否仍能战胜所有伪载体。结果如表 \ref{tab:multiuser} 所示，直到 $10^6$ 用户规模，归属准确率仍保持 100\%，且真实载体均值分数始终高于最强伪载体，最大比例约为 1.73。结合 Johnson--Lindenstrauss 型近正交分析，可知在 $d=16384$ 维空间中，随机载体间碰撞风险极低，因此本文方法天然适合大规模用户注册场景。
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrr}
+\toprule
+用户规模 $K$ & 归属准确率 & 真实均值分数 & 最强伪载体分数 \\
+\midrule
+3 & 1.0000 & 9.3867 & 2.2973 \\
+10 & 1.0000 & 9.3867 & 2.9833 \\
+100 & 1.0000 & 9.3867 & 3.1566 \\
+1000 & 1.0000 & 9.3867 & 3.7611 \\
+10000 & 1.0000 & 9.3867 & 4.6870 \\
+100000 & 1.0000 & 9.3867 & 5.7892 \\
+$10^6$ & 1.0000 & 9.3867 & 5.4142 \\
+\bottomrule
+\end{tabular}
+\caption{多用户归属实验。$K=3$ 对应真实多用户模型，其余为在真实载体基础上的大规模随机伪载体仿真。}
+\label{tab:multiuser}
+\end{table}
+
+\section{讨论}
+
+\subsection{为什么本文方案不是普通图像级水印}
+
+本文工作最根本的区别在于：其目标不是从单张图像中解码某个固定比特串，而是证明“某个模型是否使用过我的训练数据”。因此，检测输出以统计分数与显著性结论为主，而不是强制要求每次都从单张图像中恢复出明文版权字符串。尽管如此，本文已经通过 8 比特和 16 比特实验表明，该框架具备进一步扩展到显式版权 ID 解码的能力，这也说明“统计归属证明”与“多比特载荷编码”并非互斥，而是可以在同一系统中并存的两个层次。
+
+\subsection{为什么修改噪声目标仍能保持较好视觉质量}
+
+MNT 修改的是训练时的目标噪声，而不是在像素空间生硬叠加肉眼可见图案；更重要的是，这一偏移被约束在高维潜空间的一条固定方向上，并由 WBI 与 LoRA 联合吸收。因此，从图像感知上看，扰动往往表现为分散且弱的高维偏移，而不是可见结构失真。这也是为什么当前配置下尽管训练目标被修改，数据侧 PSNR 与 LPIPS 仍处于可接受范围。
+
+\subsection{方法边界与仍待解决的问题}
+
+尽管实验结果较为完整，本文仍存在若干限制。首先，当前实验主要基于 Stable Diffusion v1.4，尚未验证在 SDXL、SD 3 或 DiT 架构上的泛化性。其次，自适应攻击结果表明一旦密钥泄露，水印可在较低失真预算下被去除，因此系统的安全核心严格依赖秘密载体保密。再次，当前尚未系统评估 FID、CLIP score 等生成分布质量指标，也未覆盖模型剪枝、蒸馏、合并等模型级 removal attack。最后，多用户实验中除了 3 用户真实训练外，其余大规模场景仍以随机载体仿真为主，未来有必要进一步增加 10 用户、20 用户乃至更高规模的真实训练验证。
+
+\section{结论}
+
+本文围绕“如何在黑盒条件下证明嫌疑扩散模型是否使用过特定训练数据”这一问题，提出了一个由谱载体优化、修正噪声目标和显式偏置注入共同构成的放射性追踪水印框架。实验结果表明，仅依赖数据层弱扰动难以让信号在 LoRA 微调后稳定保留，而通过 MNT 主动在训练目标中引入偏移、并由 WBI 负责承载常数项，可显著提升模型级可审计性。本文方法在多种微调配置下均表现出优异的检测能力，在 15 类标准图像攻击、开放世界误报、继续微调衰减、自适应攻击分析、多比特容量与大规模多用户归属等方面也给出了系统验证。
+
+总体而言，本文工作证明了：扩散模型时代的数据所有权保护，不应仅停留在“单张图像是否带水印”的层面，而应进一步走向“模型是否使用过我的数据”这一更强、更接近现实审计需求的任务。本文提出的方法为这一方向提供了可操作、可扩展且具有较强实验支撑的初步方案。
+
+\appendix
+
+\section{补充说明：结果组织原则}
+
+为保证论文叙事严谨，正文主要纳入了能够直接支撑核心论点的结果：基础有效性、WBI 消融、谱载体对照、参数扫描、多比特容量、15 类鲁棒性、开放世界误报、继续微调衰减、自适应攻击和多用户归属。对于功能重叠或仅用于中间调试的结果，本文未在正文重复展开，而是在正文中保留其结论性说明，避免因多个近似版本的表格造成叙事割裂。
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

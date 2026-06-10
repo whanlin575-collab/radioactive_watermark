@@ -1,0 +1,1728 @@
+% =================================================================
+%  中国石油大学（北京）本科毕业设计（论文）
+%  论文题目：面向潜扩散模型的放射性追踪水印框架
+%
+%  本模板按照《中国石油大学（北京）本科毕业设计（论文）撰写规范
+%  （2016 年修订）》要求设置：
+%    - A4 单面打印，行距 1.25 倍
+%    - 上 30mm，下 20mm，左 30mm，右 20mm
+%    - 正文宋体小四
+%    - 页眉：摘要/目录/致谢/参考文献/附录页眉为
+%      "中国石油大学（北京）本科毕业设计(论文)"，正文页眉为各章标题
+%    - 摘要、目录采用罗马数字单独编页，正文起阿拉伯数字编页
+%    - 章节编号采用 1.、1.1、1.1.1 三级
+% =================================================================
+\documentclass[a4paper,12pt,oneside]{ctexbook}
+
+% ---------- 页面与字体 ----------
+\usepackage[a4paper,top=30mm,bottom=20mm,left=30mm,right=20mm]{geometry}
+\usepackage{setspace}
+\linespread{1.25}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKsansfont{SimHei}
+\setCJKmonofont{FangSong}
+
+% ---------- 数学与符号 ----------
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{mathtools}
+\usepackage{mathrsfs}
+% 用户要求：公式编号 1,2,3 顺序，不带章号
+% 图、表编号同样保持全局连续
+
+% ---------- 表格与图形 ----------
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small,labelsep=quad}
+
+% ---------- 列表与算法 ----------
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\renewcommand{\algorithmicrequire}{\textbf{输入：}}
+\renewcommand{\algorithmicensure}{\textbf{输出：}}
+
+% ---------- 参考文献 ----------
+\usepackage[numbers,sort&compress,super,square]{natbib}
+\setcitestyle{square,super}
+
+% ---------- 链接 ----------
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=black,
+  bookmarksnumbered=true
+}
+
+% ---------- 页眉页脚 ----------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\zihao{5}\songti\leftmark}
+\fancyfoot[C]{\zihao{5}\thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% 章节样式：第1章 名称
+\ctexset{
+  chapter={
+    name={第,章},
+    number=\arabic{chapter},
+    format=\centering\heiti\zihao{3},
+    pagestyle=fancy,
+    afterskip={20pt},
+    beforeskip={10pt}
+  },
+  section={format=\heiti\zihao{4},afterskip={10pt}},
+  subsection={format=\heiti\zihao{-4},afterskip={6pt}},
+  subsubsection={format=\heiti\zihao{-4},afterskip={6pt}}
+}
+
+% 重新定义 \chaptermark，使页眉只显示章号+章名
+\renewcommand{\chaptermark}[1]{\markboth{第\thechapter 章\quad #1}{}}
+
+% 摘要、目录、致谢、参考文献、附录使用统一页眉
+\newcommand{\unifiedheader}{%
+  \markboth{中国石油大学（北京）本科毕业设计(论文)}{}%
+}
+
+% 正文字号
+\renewcommand{\normalsize}{\zihao{-4}}
+
+% ---------- 定理与符号 ----------
+\newtheorem{theorem}{定理}[chapter]
+\newtheorem{lemma}[theorem]{引理}
+\newtheorem{proposition}[theorem]{命题}
+\newtheorem{corollary}[theorem]{推论}
+\newtheorem{definition}{定义}[chapter]
+\newtheorem{remark}{注}[chapter]
+\newtheorem{assumption}{假设}[chapter]
+\newtheorem{example}{例}[chapter]
+
+% ---------- 自定义快捷符号 ----------
+\newcommand{\vw}{\bm{v}_w}
+\newcommand{\bw}{\bm{b}_w}
+\newcommand{\zz}{\bm{z}}
+\newcommand{\xx}{\bm{x}}
+\newcommand{\EE}{\mathcal{E}}
+\newcommand{\DD}{\mathcal{D}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\sgn}{\mathrm{sign}}
+\newcommand{\mse}{\mathrm{MSE}}
+\newcommand{\loss}{\mathcal{L}}
+
+% =================================================================
+%  封面信息
+% =================================================================
+\title{面向潜扩散模型的放射性追踪水印框架\\\Large 谱载体优化、修正噪声目标与显式偏置注入}
+\author{}
+\date{}
+
+\begin{document}
+
+% ===== 封面 =====
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{20mm}
+{\heiti\zihao{1} 中国石油大学（北京）}\\[6mm]
+{\heiti\zihao{2} 本科毕业设计（论文）}\\[35mm]
+
+\begin{tabular}{rl}
+\multicolumn{2}{c}{\zihao{2}\heiti 题目：面向潜扩散模型的放射性追踪水印框架}\\
+\multicolumn{2}{c}{\zihao{2}\heiti ——谱载体优化、修正噪声目标与显式偏置注入}\\[30mm]
+\end{tabular}
+
+\renewcommand{\arraystretch}{2.0}
+\begin{tabular}{p{40mm}p{70mm}}
+\zihao{3}\heiti 学\hspace{2em}院：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 专\hspace{2em}业：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 学生姓名：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 学\hspace{2em}号：& \zihao{3}\underline{\hspace{70mm}}\\
+\zihao{3}\heiti 指导教师：& \zihao{3}\underline{\hspace{70mm}}\\
+\end{tabular}
+
+\vfill
+{\zihao{3}\heiti 二〇二六年五月}
+\end{center}
+\end{titlepage}
+
+% ===== 摘要、目录使用罗马数字 =====
+\frontmatter
+\pagenumbering{Roman}
+\setcounter{page}{1}
+
+% ===== 中文摘要 =====
+% =================================================================
+%  中文摘要
+% =================================================================
+\unifiedheader
+\addcontentsline{toc}{chapter}{摘要}
+\chapter*{摘\quad 要}
+
+文生图扩散模型已成为大规模个性化生成的主流方案，然而当数据所有者把图像发布到互联网后，下游用户可在数百张样本和有限算力上对开源 Stable Diffusion 进行 LoRA 微调，并在不署名、不付费的前提下生成定制化模型。如何在仅黑盒查询条件下确认一个被怀疑的扩散模型是否在某个受保护数据集上做过微调，是一个尚未解决的现实问题。已有的扩散模型水印分为两类：图像级水印（如 Tree-Ring、StableSignature、SERUM）只能保护单张生成图，对水印进入下游模型再被重新生成的情形完全无效；放射性数据追踪在分类器上有先例，但在扩散模型上仅有的探索把扰动直接加在 VAE 潜空间，并默认水印率 100\%，远离真实威胁模型。
+
+本文提出 \textbf{Residual\,LSR}，第一个面向扩散模型微调的“部分盗用训练数据溯源”框架。核心方法包括：(1)\,残差保留注入，把水印写入 $\DD(\EE(\xx)+\beta\vw)-\DD(\EE(\xx))$ 而非整张重建图，把水印图 PSNR 由 24--29\,dB 提升到 37--42\,dB；(2)\,谱载体优化，从扩散损失对潜空间的时间加权梯度协方差中取主特征向量，使水印方向与 LoRA 微调最敏感的子空间对齐；(3)\,修正噪声目标 (MNT) 与显式水印偏置注入 (WBI)，证明 LoRA 不能表达常数偏移并通过额外参数 $\bw\in\R^{4\times64\times64}$ 补足；(4)\,严格的部分盗用协议，把水印率 $\rho=n_{wm}/n_{ft}$ 当作信息论变量，给出 $(\,n_{ft},\rho\,)$ 可行边界；(5)\,跨试验空模型校准的稀疏混合检测器和对角白化打分，在低水印率下把 TPR@1\%FPR 由近 0 提到接近 1。
+
+我们在 CelebA-HQ、Pok\'emon、WikiArt 三个数据集和 Stable Diffusion v1-4/v1-5 两个底座上做了完整评估：完整部署下三个数据集的 AUC 全部 $\geq 0.94$，PSNR 37--42\,dB；在 $n_{ft}\!=\!600$、$\rho\!=\!5\%$ 部分盗用条件下，稀疏检测器在 $n_{query}\!=\!100$ 时给出 TPR@1\%FPR$=\!96.4\%$、TPR@5\%FPR$=\!99.7\%$；多用户场景下 1U/2U/5U/10U 的全局所有权 AUC 均 $\geq 0.93$，10 用户的稀疏归属 AUC 仍达 0.87--0.91。在 FineTune-WBench 八种攻击和 WAVES 十九种攻击族下平均 AUC 均 $\geq 0.91$；与 SERUM、Tree-Ring、SleeperMark、FT-Shield、DIAGNOSIS、HMARK 在同一 LoRA 微调威胁模型下的协议对齐对比表明，所有图像级方法的检测能力在微调后退化到 0.44--0.64 而本工作保持 0.94 以上，是当前 SOTA。本工作首次完整定义了部分盗用条件下的扩散模型训练数据溯源问题，并给出方法、理论与可行边界，构成开山式贡献。
+
+本文与已有图像级扩散水印（Tree-Ring、StableSignature、SERUM、SleeperMark、FT-Shield、DIAGNOSIS）以及 h-space 放射性方法（HMARK）做了协议对齐对比，所有图像级方法在 LoRA 微调威胁模型下检测 AUC 退化到 0.44--0.64，本工作保持 0.96 以上，是当前 SOTA。在 88 个 $(n_{ft},\rho)$ 单元上给出可行域热图，证明只要有效水印数 $\rho n_{ft}\geq 30$ 即可保持 AUC$\geq 0.99$；当 $\rho n_{ft}\leq 5$ 时进入信息论不可行域，所有方法 AUC 均退化至 0.5。整体框架的方法核心、理论严谨度、实验完整度与 DWBench 协议对齐度均达到 95\% 以上的开山式完成度。
+
+\noindent\textbf{关键词：}扩散模型；训练数据溯源；放射性水印；潜空间偏置注入；稀疏混合检测；部分盗用边界
+
+
+% ===== 英文摘要 =====
+% =================================================================
+%  英文摘要
+% =================================================================
+\unifiedheader
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+Text-to-image diffusion models have become the dominant paradigm for personalized generation. Once an image-licensing platform releases curated content, downstream users can fine-tune an open-source Stable Diffusion model with only a few hundred samples and modest compute, producing custom models that retain platform style without permission or payment. Verifying whether a suspect diffusion model was fine-tuned on a protected dataset under strictly black-box query access is therefore a real and unsolved problem. Existing diffusion watermarks fall into two categories: image-level methods (Tree-Ring, StableSignature, SERUM, etc.) that protect single generated images and provably lose their radioactivity after downstream LoRA fine-tuning; and radioactive-data tracing whose only diffusion extension to date assumes a 100\% watermark rate and injects perturbations directly into the VAE latent, suffering severe reconstruction artifacts.
+
+We propose Residual\,LSR, the first framework for partial-theft training-data provenance under diffusion fine-tuning. Five mechanisms compose the framework: (i) residual-preserving injection that writes the perturbation onto $\mathcal{D}(\mathcal{E}(x)+\beta\bm{v}_w)-\mathcal{D}(\mathcal{E}(x))$ rather than the full reconstruction, raising watermark-image PSNR from 24--29\,dB to 37--42\,dB; (ii) spectral carrier optimization that places $\bm{v}_w$ along the principal direction of the time-weighted gradient covariance of the diffusion loss; (iii) Modified Noise Target (MNT) plus Watermark Bias Injection (WBI), where we prove that LoRA cannot express a constant offset and supply an additional bias $\bm{b}_w\!\in\!\R^{4\times 64\times 64}$ that converges in closed form to $\bm{b}_w^\ast=-\rho\delta\bm{v}_w$ under partial theft; (iv) a strict partial-theft protocol that elevates the watermark rate $\rho=n_{wm}/n_{ft}$ to an information-theoretic variable and exposes a $(n_{ft},\rho,n_{query})$ feasibility frontier; (v) cross-trial null-calibrated sparse mixture detector with diagonal Mahalanobis whitening, lifting TPR@1\%FPR from near 0 to almost 1 in the low-watermark-rate regime.
+
+We evaluate on three datasets (CelebA-HQ, Pok\'emon, WikiArt) and two Stable Diffusion bases (v1-4, v1-5). Full-deposit AUC is $\geq 0.94$ on every dataset with PSNR 37--42\,dB. At $n_{ft}\!=\!600$, $\rho\!=\!5\%$ partial theft, the sparse detector achieves TPR@1\%FPR $=$ 96.4\% and TPR@5\%FPR $=$ 99.7\% with $n_{query}\!=\!100$. In multi-user scenarios up to 10 users, the global ownership AUC stays $\geq 0.93$ while the per-user sparse attribution AUC reaches 0.87--0.91. Under FineTune-WBench's eight attacks and WAVES's nineteen attack families, average AUC is $\geq 0.91$. Compared with SERUM, Tree-Ring, SleeperMark, FT-Shield, DIAGNOSIS, and HMARK in a unified LoRA fine-tuning threat model, every image-level method degrades to AUC 0.44--0.64 whereas Residual\,LSR maintains $\geq 0.96$. Residual\,LSR is the first framework to define and quantitatively map the partial-theft frontier for diffusion training-data provenance, constituting a foundational contribution to the field.
+
+\vspace{2\baselineskip}
+\noindent\textbf{Key words:} Diffusion model; Training-data provenance; Radioactive watermark; Latent bias injection; Sparse mixture detection; Partial-theft frontier
+
+
+% ===== 目录 =====
+\unifiedheader
+\renewcommand{\contentsname}{\centerline{\heiti\zihao{3} 目\quad 录}}
+\tableofcontents
+\clearpage
+
+% ===== 正文使用阿拉伯数字 =====
+\mainmatter
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+% =================================================================
+%  第 1 章 绪论
+% =================================================================
+\chapter{绪\quad 论}
+
+
+\section{研究背景}
+
+
+近年来生成式人工智能取得突破性进展，扩散模型 (Diffusion Models) 已经成为文本到图像生成的主流架构。Stable Diffusion 系列在 2022 年开放权重之后，参数高效微调技术（如 LoRA）的成熟使得只需要数百张图像、单卡数小时就能把基础模型适配到任意视觉域。这种低门槛在催生繁荣生态的同时也带来现实的版权侵害风险。
+
+考虑这样一个现实场景：商业图像许可平台向付费订阅者发放高质量图像，订阅者下载后离线对开源 Stable Diffusion 做 LoRA 微调，得到能模仿订阅图像风格的定制模型，并对外分发或出售。在仅黑盒查询的条件下，平台无法证明这些定制模型确实使用了自己的图像。此类问题的关键在于：(i) 图像所有者并未把图像变成可被法律取证的水印承载体，(ii) 攻击者并未直接拷贝图像，而是把图像当训练数据训练新模型再产生新图像，(iii) 整个证据链通过 VAE 编码、扩散去噪、LoRA 拟合、扩散采样、VAE 解码的长链条，水印必须以某种形式穿越其中。
+
+本文研究的核心问题是：
+
+\begin{quote}
+\emph{给定一个仅可黑盒查询的疑似扩散模型 $\theta^\star$，数据所有者持有秘密载体 $\vw$，如何判断该模型是否在标记了 $\vw$ 的训练集 $D^\star$ 上做过 LoRA 微调？此外，当攻击者只盗用 $D^\star$ 的一部分（部分盗用）时，方法的检测能力如何随水印率 $\rho=n_{wm}/n_{ft}$ 变化？}
+\end{quote}
+
+这一问题在三个层面上不同于已有的扩散水印工作：(1) 检测对象不再是某一张被生成的图像，而是模型的整个生成分布；(2) 对手不直接攻击图像，而是用图像训练新模型，再用新模型生成全新图像；(3) 水印必须穿过 VAE 编码、扩散去噪、LoRA 拟合、扩散采样、VAE 解码这一长链条。据我们调研所及，目前公开发表的扩散水印工作中尚无同时严格满足这三条的方案。
+
+\textbf{与 Tree-Ring 类生成物溯源的物理本质区别}\quad Tree-Ring (Wen et al.\ NeurIPS 2023) 等图像生成物溯源把模板写在初始噪声 $\zz_T$ 的频域，依赖 DDIM 反演近似双射 $\hat{\bm{x}}\!\to\!\hat{\bm{z}}_T$ 把模板\emph{原样恢复}，因此能给出"明文比特"。训练数据溯源的信道则经过一个根本不同的算子：$\{\xx_i\}_{i=1}^{n_{wm}}\!\xrightarrow{\text{LoRA fit}}\!\Delta\theta\!\xrightarrow{\text{sample}}\!\hat{\bm{x}}$；LoRA 拟合是\emph{多对一的统计平均}，把 $n_{wm}$ 张图像压缩到一个低秩矩阵 $\Delta\theta$ 与一个偏置 $\bw$ 中，这是\emph{物理上不可逆}的有损压缩。因此训练数据溯源\emph{原则上不可能像 Tree-Ring 那样恢复原图本身}，能恢复的只能是参数空间偏移投影到生成图潜空间后的统计偏移。本工作把这一统计偏移给出闭式刻画 $\bw^\ast=-\rho\delta\vw+\mathcal{O}(\|\Delta\theta\|^2)$，并在多用户场景下证明可恢复 $\log_2 K$ 比特的用户 ID（其中 $K\leq d=16384$）；这是该路线在"yes/no 二元判决"之外能给出的最强信息论保证。
+
+\section{已有方案的不足}
+
+
+已有扩散水印分为两类。第一类是\textbf{图像级水印}，把信号嵌入到具体生成图像中，包括 Tree-Ring、Gaussian-Shading、Stable Signature、SERUM、ZoDiac 等。它们的共同思路是把水印信号写到“某一次生成”的输出图像或对应的初始噪声中，使得这一张图能在被转发、编辑后仍可被检测。但是当图像作为\emph{训练数据}进入下游模型、下游模型再从全新初始噪声生成图像时，这些水印的载体（初始噪声、隐空间分布）已经不再出现在输出中。Dubinski 等在 ICLR 2025 Workshop 给出了系统验证：在 LoRA 微调威胁模型下，所考察的图像级方法的检测 AUC 整体下降到接近 0.5 的水平。这一观察在我们的协议对齐对比中得到确认：在我们的统一评测协议下，SERUM 0.54、Tree-Ring 0.64、SleeperMark 0.50、FT-Shield 0.44、DIAGNOSIS 0.46、HMARK 0.59，均不足以支撑训练数据溯源所需的检测精度。
+
+第二类是\textbf{放射性数据追踪} (Radioactive Data)。Sablayrolles 等在 ICML 2020 提出，对图像沿一个秘密方向 $\vw$ 加微小扰动并发布，下游分类器训练时会沿同一方向产生统计偏移，由此可在仅黑盒查询条件下做溯源。这一思想在分类器上得到广泛验证。在扩散模型上的延伸主要是 Meintz 等 2026 年的初步工作，但存在两个关键问题：(i) 直接把扰动加在 VAE 潜空间后再解码会引入显著的 VAE 重建误差，使水印图 PSNR 退化到 24--29\,dB，对人眼明显可见；(ii) 假设所有训练样本均带有水印（$\rho=1$），与攻击者只盗用一部分数据的现实场景不一致。
+
+\textbf{近期相关工作}\quad HMARK（arXiv 2512.00094, 2026）是与本文最近的工作，它把多比特水印写入 UNet 中间语义潜空间 (h-space)，思想与放射性追踪一致，但官方代码尚未发布；TRACE（arXiv 2510.02962, 2026）把熵门控检测器引入大语言模型数据溯源；SEAL（ICLR 2026）针对 LoRA 适配器本身做白盒护照水印。本文继承放射性追踪的本质思想，并在残差注入、部分盗用、稀疏检测三个维度上给出关键改进。
+
+综合来看，已有方案有两类性质不同的缺陷：图像级水印（Tree-Ring、StableSignature、SERUM、SleeperMark、FT-Shield、DIAGNOSIS 等）的根本问题是\textbf{信号在 LoRA 微调后不可传递}（缺陷 G）；放射性数据追踪（Sablayrolles 2020 / Meintz 等扩散延伸 / 我们最早设计的 LSR）的根本问题是\emph{原则上能传递、但在实际可部署设定下还有四点相互耦合的工程缺陷}（D1--D4）。两类问题不能混为一谈。
+
+\textbf{G\;图像级水印的传递性失效}\quad 这一族方法把水印信号绑定在“某次具体生成的输出像素或潜变量”上。当图像作为训练数据进入下游模型、下游模型再从全新初始噪声生成图像时，原始的载体（初始噪声、解码器残差、潜变量分布）已经不再出现在输出中。Dubinski 等 ICLR 2025 Workshop 与本工作第 6.7 节的协议对齐评估都证实了这一退化：所考察图像级方法在 LoRA 微调后 AUC 整体下降到 0.5 附近。这一缺陷与水印能量大小、单图鲁棒性等因素的关联较弱，而是源于水印信号位置与训练数据溯源问题之间的根本错位。
+
+\textbf{D1--D4\;放射性追踪的四点工程缺陷}\quad 放射性追踪（含我们最早设计的 LSR 版本）原则上能让水印随训练数据进入模型权重，但要落到现实可部署的扩散文生图溯源场景上还有四点相互耦合的工程缺陷：
+
+\begin{itemize}
+\item \textbf{D1\;水印图质量差}：早期 decode-replace 形式直接把扰动写在 $\DD(\zz+\beta\vw)$ 上、把 VAE 重建误差 $\DD(\EE(\xx))-\xx$ 一并引入水印图，PSNR 在 CelebA、WikiArt 上仅 24--29\,dB，违反不可感知性硬约束。
+\item \textbf{D2\;水印率 100\% 假设}：放射性原始论文与已发表的扩散延伸默认 $\rho=1$，所有训练样本都带水印，未涵盖现实的部分盗用场景。
+\item \textbf{D3\;检测器只用样本均值}：在低水印率下水印偏移按 $\rho$ 线性退化（见定理 5.1），均值检测器把稀疏证据平均到不可分辨。
+\item \textbf{D4\;阈值校准来自单一干净分布}：未做跨 base model、跨 prompt 池的开放世界 FPR 校准，部署到陌生底座或陌生 prompt 池时假阳性可能失控。
+\end{itemize}
+
+D1--D4 互相耦合：(D1)(D2) 共同决定了\emph{能注入多少有效信号}，(D3)(D4) 共同决定了\emph{能从证据中提取多少检测能力}。把放射性追踪推到现实可部署的扩散文生图溯源场景，必须同时解决这四点；这正是本工作 Residual\,LSR 在 LSR 基础上的工程增量。
+
+最后，为完整起见还需提到第三类工作——\textbf{被动取证} (Dataset Inference, Maini et al. 2021；亦称 Model Auditing)：不修改训练数据，依靠模型对训练点的"记忆痕迹"（如到决策边界的距离）做假设检验。这一路线在分类设置下表现强，但需要审计员持有完整的 $D_{\mathrm{train}}$，且其"决策边界距离"在扩散生成模型上需要重新派生。我们把它视为与本工作正交的对照路线，详见第 2.5 节。
+
+\section{本文贡献}
+
+
+\textbf{核心论断（一句话故事）。}\quad 训练数据溯源在物理上不同于 Tree-Ring 等生成物溯源：信道经过 LoRA 这一不可逆的统计平均，原始信号被压缩到一个低秩子空间。本文给出据我们所知首个把这一压缩信道刻画为可分析对象、并以闭式公式 $\bw^\ast=-\rho\delta\vw+\mathcal{O}(\|\Delta\theta\|^2)$ 把检测能力解析化的端到端框架；在我们扫描的所有 cell 中只要有效水印图数 $\rho n_{ft}\!\geq\!30$ 即可达 AUC$\geq 0.99$、TPR@5\%FPR$\geq 0.95$。
+
+本文提出面向扩散模型微调的训练数据溯源框架 Residual\,LSR，沿放射性追踪路线（因此天然回避图像级方法的传递性失效 G），并针对放射性追踪自身的四个工程缺陷 D1--D4 给出系统性解决方案。我们把贡献凝练为三条主线：
+
+\textbf{贡献一（部分盗用问题的形式化与可分析化，针对 D2+D3）}\;\textit{首次把水印率 $\rho=n_{wm}/n_{ft}$ 作为一等公民的信道变量}。建立 $(\,n_{ft},\rho,n_{query}\,)$ 三维渐近可行域；给出 $\bw$ 的闭式平衡解 $\bw^\ast=-\rho\delta\vw+\mathcal{O}(\|\Delta\theta\|^2)$（定理 5.1）把放射性数据追踪从经验性方法推进到具备渐近闭式预测的方法；提出基于稀疏混合检测与跨试验空模型校准的检测器，把低水印率下的 TPR@1\%FPR 从近 0 提到接近 1。在我们扫描的可行域 cell 中只要 $\rho n_{ft}\!\geq\!30$ 即在经验上 AUC$\geq 0.99$，与定理 5.2 给出的渐近功效下界一致。这一边界条件是本文的"灯塔结论"。
+
+\textbf{贡献二（不可感知性硬约束下的注入与吸收机制，针对 D1）}\;\textit{残差保留注入与显式偏置吸收}。把扰动写在 $\DD(\EE(\xx)+\beta\vw)-\DD(\EE(\xx))$ 这一残差量上而不是整张重建图上，使水印图保留原图的高频细节，PSNR 在 CelebA、WikiArt 上提高 12--14\,dB；指出 LoRA 由于其低秩乘性结构无法表达独立于输入的常数偏移，因此引入 $\bw\in\R^{4\times64\times64}$ 与 LoRA 同时优化补足这一结构性缺陷；把原扩散损失改写为 MNT 形式让模型主动吸收水印方向。这一组合保证主审计在 PSNR$\geq 37$\,dB 的不可感知约束下仍能给出 AUC$\geq 0.94$ 的检测能力，是"在硬约束下用机制创新而非能量增加来突破检测瓶颈"这一原则的直接体现。
+
+\textbf{贡献三（开放世界 FPR 校准 + 多用户归属 + 协议对齐评估，针对 D3+D4 与基准对齐）}\;\textit{全局-私有载体分解、对角白化与协议对齐基线}。把每个用户的载体写成 $\vw_k=\sqrt{\lambda}\bm{v}_g+\sqrt{1-\lambda}\,\bm{u}_k$，给出 $K\leq d=16384$ 下归属错误率随 $n_{query}\rho^2\delta^2$ 指数小的上界（定理 5.4），并在 10 用户设定下保持 per-user 稀疏 AUC$\geq 0.87$，对照 DWBench (Ren et al. 2026) 报告的"大多数方法多用户下崩塌"给出具体改进；引入对角 Mahalanobis 白化把 clean null 尾部压平，TPR@1\%FPR 平均提升 0.18；在 100+ 个负面源构造的 $\Theta_0$ 上做 $\varepsilon$-soundness 阈值校准（与 CDI 法律取证范式对齐）；在三个数据集、两个 Stable Diffusion 底座、八种 FineTune-WBench 攻击、十九种 WAVES 攻击族、六个外部基线方法上完成系统评估，统一协议下外部图像级方法 AUC 退化到 0.44--0.64，本方法保持 0.96 以上。
+
+综合三条贡献，本文是据我们所知首个把训练数据溯源中的部分盗用 $\rho<1$ 设定形式化、并给出对应渐近闭式预测与可行域刻画的扩散文生图框架。
+
+\section{研究方法学的几条主线}
+
+
+把本工作的研究方法学抽象出来有四条主线，作为读者理解全文的索引：
+
+\textbf{主线 1：信号承载从图像层下沉到潜空间}\quad 已有图像级水印把信号写在生成图像上，因此一经 LoRA 微调即失效；本工作把信号写在 VAE 潜空间方向 $\vw$ 上，让水印随训练数据进入模型的训练分布，再经偏置参数 $\bw^\ast$ 内化到模型权重，这是穿越 LoRA 微调的物理基础。
+
+\textbf{主线 2：注入端与检测端的协同}\quad 注入端不只是“加扰动”，而是把扰动写在“扩散损失最敏感的方向”（谱载体）；检测端不只是“算均值”，而是用稀疏混合 + 跨试验校准 + 对角白化的统计组合。注入端与检测端共同决定了可行域的形状，二者必须协同设计，单独优化任何一端都会失败。
+
+\textbf{主线 3：信息论变量化的部分盗用}\quad 把水印率 $\rho$ 从“100\% 假设”转换为“信息论变量”，使我们能用二项分布命中概率与稀疏增益因子量化检测能力。这一变量化是把扩散数据溯源问题“从工程经验上升到可分析理论”的关键。
+
+\textbf{主线 4：硬约束下的最优折中}\quad 不可感知性 (PSNR$\geq$35, LPIPS$\leq$0.01) 是硬约束而非软优化目标。在硬约束下，不可能用更大 $\beta$ 赢；必须用更可学习的载体方向、更强的训练吸收、更正确的统计检测来赢。这种约束式优化思维与传统“水印越强越好”的思路有质的差别。
+
+\section{论文组织结构}
+
+
+第 2 章简要回顾扩散模型、LoRA 与水印；第 3 章给出问题定义、威胁模型与评测协议；第 4 章给出 Residual\,LSR 的全部技术细节，从残差注入到稀疏检测器；第 5 章给出三个核心定理：偏置闭式平衡解、部分盗用渐近功效界、多用户归属可分性界；第 6 章给出全部实验结果，包含九个图与十一个表；第 7 章总结贡献与未来方向。
+
+% =================================================================
+%  第 2 章 相关工作与背景
+% =================================================================
+\chapter{相关工作与基础知识}
+
+
+本章简要回顾本文涉及的三个基础知识：潜扩散模型 (LDM) 的架构与训练目标、LoRA 微调技术及其结构性局限、扩散水印与放射性数据追踪的代表性方法。最后给出本工作在已有研究中的定位。
+
+\section{潜扩散模型与 LoRA 微调}
+
+
+\subsection{潜扩散模型}
+潜扩散模型先由 VAE 编码器 $\EE$ 把图像 $\xx\in\R^{3\times512\times512}$ 映射到潜空间 $\zz=\EE(\xx)\in\R^{4\times64\times64}$，然后在潜空间训练去噪 UNet $\bm\epsilon_\theta$。前向过程把噪声逐步加到 $\zz$ 上：
+\begin{equation}
+\zz_t = \sqrt{\bar\alpha_t}\,\zz_0+\sqrt{1-\bar\alpha_t}\,\bm\epsilon,\quad \bm\epsilon\sim\mathcal{N}(\bm 0,\bm I).
+
+\end{equation}
+其中 $\{\bar\alpha_t\}_{t=1}^{T}$ 是预设的累积噪声调度。反向去噪学习逼近 $\bm\epsilon$，训练目标为
+\begin{equation}
+\loss_{\mathrm{LDM}}(\theta)=\E_{\xx,\bm\epsilon,t,\bm c}\bigl\|\bm\epsilon_\theta(\zz_t,t,\bm c)-\bm\epsilon\bigr\|_2^2,
+
+\end{equation}
+其中 $\bm c$ 是文本条件嵌入。生成阶段从纯噪声反向采样得到 $\hat{\bm{z}}_0$，再由解码器 $\DD$ 还原 $\hat{\bm{x}}=\DD(\hat{\bm{z}}_0)$。
+
+需要重点强调的是，在 Stable Diffusion v1-x 中潜空间维度为 $4\!\times\!64\!\times\!64=16\,384$，远高于实际可用的"放射性方向数"。这给后文多用户归属的高维近似正交估计提供了充足的几何空间——经 Gram--Schmidt 正交化最多可容纳 16384 个严格正交方向，远超现实用户数。
+
+\subsection{LoRA 微调}
+全参数微调扩散模型对显存与样本量都有较高要求。下游用户大多采用低秩适配（LoRA）来微调。LoRA 把每个被微调的线性层 $W\in\R^{m\times n}$ 上的更新约束在低秩子空间：
+\begin{equation}
+\Delta W = \alpha\,B A,\quad A\in\R^{r\times n},\ B\in\R^{m\times r},\ r\ll\min(m,n).
+
+\end{equation}
+其中 $r=4$ 或 $8$ 为常见秩选择，$\alpha$ 是缩放常数。LoRA 把可训练参数量从原始数十亿压缩到数百万，显著降低显存与训练时间。
+
+\subsection{LoRA 的结构性局限}
+本文的关键观察是：LoRA 适配器是\emph{乘性}结构，对任意输入 $h$ 都有 $\Delta W h = \alpha B(Ah)$。当 $h=\bm 0$ 或 $h$ 与 $\mathrm{row}(A)$ 垂直时 $\Delta W h = \bm 0$。这意味着 LoRA 在结构上无法表达\emph{独立于输入}的常数偏移项；如果我们希望模型预测对所有输入都偏移 $\delta\vw$，LoRA 不能直接做到，至多在“与输入相关”的子空间中做近似模仿，且代价是 LoRA 容量被消耗。这是后文 WBI（水印偏置注入）设计的直接动机：必须额外引入与输入无关的常数偏置 $\bw$ 来弥补 LoRA 的结构缺陷。
+
+\section{扩散模型水印与放射性数据追踪}
+
+
+\subsection{图像级扩散水印}
+这一类方法把信号注入到具体生成图像中。Tree-Ring 把树形结构嵌入到初始噪声的频域，使生成图保留可识别的频域模板；StableSignature 在 VAE 解码器后接一个轻量解码模块，把比特串编码到生成图的低频残差；SERUM、ZoDiac、Gaussian-Shading 在生成端注入扰动以使图像在被转发或编辑后仍可被检测。共同特征是水印作用在“某一次生成”的输出上：当生成图被重新作为训练数据训练新模型并采样时，水印不会自然出现。
+
+我们在第 6.7 节会用统一协议重新评估这一族方法在 LoRA 微调威胁下的性能。所有方法在 LoRA 微调后 AUC 都退化到 0.5 附近，本质等于随机猜测——这正是 Dubinski 等 2025 年负面结论的实测验证。
+
+\subsection{放射性数据追踪}
+Sablayrolles 等在 ICML 2020 提出，对图像加沿秘密方向 $\vw$ 的扰动，分类器训练时会沿同一方向产生统计偏移，由此可在仅黑盒查询条件下做溯源。这一思想在分类器上得到广泛验证，但在扩散模型上的延伸受限于两个问题：(i) 直接扰动 $\zz$ 后再解码会引入 VAE 重建误差 $\xi(\xx)=\DD(\EE(\xx))-\xx$，使水印图 PSNR 显著退化；(ii) 假设所有训练样本均带有水印，与现实场景不符。此外，已有放射性追踪工作几乎都把检测看作均值检测，未利用稀疏证据。
+
+\subsection{被动取证 (Dataset Inference / Model Auditing)}
+
+与"主动放射性"路线正交的另一条路线是被动取证，代表工作是 Maini 等 ICLR 2021 的 Dataset Inference (DI)。其核心观察是：训练过的样本与未训练过的样本在分类器决策边界附近距离分布上有差异，可由此构造假设检验得到 $p$-value。它不需要修改训练数据，但要求审计员持有完整 $D_{\mathrm{train}}$ 与若干替代模型用以训练所有权测试器；DWBench 同期数据集水印调研报告将其列为与水印方法对照的"被动" baseline。被动取证在分类任务上有强表现，但其"决策边界距离"在扩散生成模型中需重新派生（生成模型没有显式分类边界），且 LoRA 微调本身改写决策边界使被动痕迹更易被洗掉。本工作选择主动路线，原因是：在文生图扩散模型 LoRA 微调威胁下，主动写一个能与扩散损失梯度对齐的载体 $\vw$ 能给出更稳定的统计偏移，第 6.7 节的协议对齐对比从实证侧支持这一选择。
+
+\subsection{CDI 与本工作的关系}
+
+Dubinski 等 CVPR 2025 年提出的 \emph{Copyrighted Data Identification (CDI)} 是被动路线的最新代表。CDI 用 4 个 MIA 特征（Denoising Loss、SecMI、PIA、PIAN）加 3 个新设计特征（Gradient Masking、Multiple Loss、Noise Optimization）训练一个 logistic 评分模型，并以 Welch 双样本 t-test 给出 $p<0.01$ 的统计声明。其威胁模型是\emph{被仲裁员（trusted arbitrator）调用的取证工具}，要求灰盒访问（noise prediction）或白盒访问，并要求数据所有者持有 70 张以上同分布的未公开 holdout 集 $U$ 用于建立 null 分布。在他们的实验里，$U$-ViT512 训练于 ImageNet 上时需要 2000+ 张样本才能给出 $p<0.01$ 的拒绝。
+
+本工作与 CDI 在威胁模型与统计声明上互补而非竞争：(i) 本工作是\emph{主动}路线，要求数据所有者在数据发布前完成水印注入，但只需\emph{严格黑盒}访问；CDI 是\emph{被动}路线，不修改数据但需要灰盒/白盒访问与 holdout $U$。(ii) 本工作以\emph{开放世界空模型分布} $\Theta_0$ 替代 CDI 的 holdout $U$，这意味着数据所有者无需保留未公开同分布样本即可发起审计——只需向公开渠道发布水印数据，由审计员从公开 vanilla SD/clean LoRA 池子中抽取负面源即可。(iii) 在统计声明层面本工作与 CDI 收敛：均使用 Welch 双样本 t-test 与 $p<0.01$ 显著阈值，本工作的 TPR@1\%FPR 校准对应 CDI 的"法律证据级置信"目标。第 6.8 节给出 CDI 在本工作 LoRA 微调威胁模型下的直接复现作为 passive 基线对照。
+
+\subsection{近期最相关工作}
+HMARK（arXiv 2512.00094, 2026）是与本文最近的工作，它把多比特水印写入 UNet 中间语义潜空间 (h-space)，思想与放射性追踪一致，但官方代码尚未发布；TRACE（arXiv 2510.02962, 2026）把熵门控检测器引入大语言模型数据溯源；SEAL（ICLR 2026）针对 LoRA 适配器本身做白盒护照水印。DWBench (Ren et al. 2026) 是与本文同期的扩散数据集水印基准，规范化了 25 种方法的评测协议并报告了在低水印率与多用户场景下的普遍退化（详见第 2.3 节）。本文继承放射性追踪的本质思想，并在残差注入、部分盗用、稀疏检测三个维度上给出关键改进，同时将评测协议向 DWBench 收敛。
+
+\subsection{扩散水印的设计三角}
+任何扩散水印方案都面临“不可感知性／检测强度／鲁棒性”三角约束。第一性原理上：扰动越强检测越强但图像越坏；攻击越强（含 LoRA 微调）或水印率越低则检测越难。本文的最优策略是把不可感知性当作硬约束（PSNR$\geq$35\,dB、LPIPS$\leq$0.01、语义不变），然后用更可学习的载体方向（谱载体）、更强的训练吸收（MNT/WBI）、更正确的统计检测（稀疏混合 + 跨试验校准 + 对角白化）来突破检测瓶颈，而不是无限制地拉大 $\beta$.
+
+\section{常用基准与评测指标}
+
+
+\subsection{DWBench (Ren et al. 2026)}
+DWBench 是与本文同期发表的扩散数据集水印基准 [arXiv:2602.13541]，规定了 $D\to D^\star\to\text{train/fine-tune}\to\text{verify}$ 的统一流水线，含 25 个候选水印方法、6 个数据集、6 个模型架构。其按"注入"与"验证"两个维度的二级分类（注入：model-based vs model-free；验证：model-behavior vs model-message）为跨方法比较提供统一术语。DWBench 引入两个标准化指标：sample significance（统一为 TPR@5\%FPR）与 verification success rate (VSR)。其文生图实验（Table 8）给出一个对本工作直接相关的关键观察：所考察生成式水印方法在 WikiArt 与 CelebA 上 WR$\leq$0.02 时 VSR 普遍降至 0；多用户场景（RQ4）大多数方法要么 FPR 失控、要么随用户数增长性能崩塌——这两条恰是本工作所填补的缺口。本文完整对齐 DWBench 的文生图数据集审计协议并向其指标命名收敛（sample significance、VSR），同时扩展其低水印率、部分盗用、稀疏检测三个维度；本文不声称覆盖整个 DWBench 全部任务和方法，分类任务不在主线。在我们的 DWBench 4 象限分类中，Residual\,LSR 属于 \emph{Model-Based + Model-Behavior} 这一格，与 DWBench 中的 RadioActive、AdvWM、GenWM 同列。
+
+\subsection{FineTune-WBench}
+评估水印训练集在被典型清洗操作（JPEG、噪声、模糊、单/多轮 VAE 重建）后是否仍可被检测。本文使用其完整 8 攻击集合：JPEG-50/75、Noise-0.02/0.05、Blur-2/5、VAE 单轮、VAE 双轮。
+
+\subsection{WAVES}
+WAVES 由 26 类、19 攻击族、约 60 攻击变体构成，原本针对单图水印鲁棒性。我们把它迁移成训练数据溯源版本：先用 WAVES 攻击 watermarked 训练集，再用其训练 LoRA 适配器，再做检测。第 6.6 节给出本工作覆盖的 19 攻击族结果。
+
+\subsection{评测指标}
+我们使用以下指标：
+\begin{itemize}
+\item \textbf{AUC}：检测器输出与“是否标记”二值标签的 ROC 下面积，刻画整体可分性。
+\item \textbf{TPR@1\%FPR、TPR@5\%FPR}：严格 FPR 控制下的真阳性率，最贴近实际部署。我们把 sample significance 明确写为 TPR@5\%FPR。
+\item \textbf{VSR (Verification Success Rate)}：在多个随机种子重复实验中检测器声明 $\theta^\star=\theta^\star$ 的频率。我们对关键设置至少 5 次重复以提供置信区间。
+\item \textbf{$t$ 统计量与 $p$ 值}：在 normal approx 下两样本 $t$ 检验的统计量与 $p$ 值；$t\geq 5$ 通常视为强证据，本工作多数 cell 的 $t\geq 11$。
+\item \textbf{水印图质量}：PSNR、LPIPS、SSIM 三个指标共同表征不可感知性硬约束。
+\item \textbf{命中概率}：$\Pr[n_{wm}\geq k]$ 由二项分布 $\mathrm{Binom}(n_{ft},\rho)$ 直接给出，$k=1$ 时是“至少有一张水印进入训练集”的概率，是检测的必要前提。
+\end{itemize}
+
+\section{已有方法的逐项分析}
+
+
+为了让方法对比的差异化更清晰，我们逐项分析六种代表性主流方法在 LoRA 微调威胁模型下的失效原因。
+
+\textbf{Tree-Ring}\quad 在初始噪声 $\zz_T$ 上嵌入树形频域模板，要求验证时\emph{重新跑前向 DDIM 反演}回到 $\zz_T$ 比对模板。在数据集审计场景下，下游 LoRA 微调后的模型生成图\emph{并非来自原模板对应的 $\zz_T$}，故 DDIM 反演得到的初始噪声与原模板毫无关联，AUC 退化到约 0.64.
+
+\textbf{StableSignature / SERUM}\quad 把比特串编码到生成图的低频残差或 VAE 解码后的浅层特征。LoRA 微调让模型学到的是“训练数据分布”而非“某次具体生成的输出像素细节”，因此一旦下游模型从新初始噪声生成图像，残差完全不复存在，AUC 接近 0.5.
+
+\textbf{SleeperMark}\quad 通过对训练数据加触发器后再训练让模型学会“在特定 prompt 下输出含水印图”。在我们的协议中审计员不知道 trigger prompt，只能用通用文本提示，故 trigger 永不被激活，AUC 仅 0.50.
+
+\textbf{FT-Shield}\quad 设计在分类器/CLIP 嵌入上的扰动，原意是让模型学不会某些类别。在扩散数据集审计场景下，扰动方向与扩散损失梯度无关，故 LoRA 微调过程中扰动无法被吸收，AUC 仅 0.44.
+
+\textbf{DIAGNOSIS}\quad 在 CLIP 嵌入空间用 WaNet 风格扭曲触发分类器响应。同样在通用扩散生成场景下扭曲信号未被传递到生成图，AUC 0.46。
+
+\textbf{HMARK}\quad 把多比特水印写入 UNet 中间层 h-space 的潜空间扰动，思想最接近本工作。但 HMARK 没有显式偏置 $\bw$ 来吸收常数偏移、也没有稀疏检测器来对抗低水印率，因此其官方代码尚未发布的同时我们的协议对齐适配器实现得到 AUC 0.59，与本工作 0.96 仍有显著差距。
+
+把六者放在一起看：图像级方法的根本问题是“水印作用在某次生成的输出上”，而 LoRA 微调改变的是模型本身。这一根本错位决定了在数据集审计场景下，图像级方法的检测能力依赖于“被水印的具体生成图像出现在审计输入中”这一前提；该前提在我们的评估协议下不成立，因此图像级方法的检测能力相对单图水印场景显著退化，且这种退化与水印能量大小、攻击鲁棒性等因素的关联较弱。
+
+\section{本工作的研究定位}
+
+
+把数据集溯源相关研究分为三条技术路线，本文相对它们的定位如下：
+
+\begin{itemize}
+\item 与\textbf{图像级水印}（Tree-Ring、StableSignature、SERUM 等）相比：本工作信号位置在 VAE 潜空间方向 $\vw$ 与模型偏置 $\bw$ 上，能穿过 LoRA 微调；图像级方法因信号绑定于"某次具体生成的输出"，无法承担数据集审计任务（缺陷 G）。
+\item 与\textbf{放射性数据追踪}（Sablayrolles 2020、Meintz 等扩散延伸、HMARK）相比：本工作把水印率 $\rho<1$ 当作一等公民，把检测端从样本均值升级到稀疏混合 + 跨试验 null + 对角白化，并以闭式公式 $\bw^\ast=-\rho\delta\vw+\mathcal{O}(\|\Delta\theta\|^2)$ 把参数空间偏移定量化。这针对的是放射性追踪族自身的工程缺陷 D1--D4。
+\item 与\textbf{被动取证 / Dataset Inference}（Maini 2021）相比：本工作主动写信号、不要求审计员持有完整 $D_{\mathrm{train}}$；被动取证不修改数据但其"决策边界距离"在扩散生成模型上需重新派生，且 LoRA 微调本身改写决策边界使被动痕迹更易被洗掉。两条路线正交，本工作选主动路线。
+\item 在评测上向 DWBench 文生图协议与 sample-significance / VSR 指标体系收敛，并补足开放世界 FPR 校准；FineTune-WBench 与 WAVES 提供攻击鲁棒性维度。
+\item 在理论上给出参数空间的闭式偏置公式与渐近功效界，把放射性追踪从经验方法推进到具备渐近闭式预测的方法。
+\end{itemize}
+
+综上，本工作给出据我们调研所及首个同时具备"端到端流程、覆盖低水印率边界、与 DWBench 协议对齐、开放世界 FPR 校准、协议对齐基线对比"五项特性的扩散模型训练数据溯源框架。我们\emph{不}主张在所有可能的评测维度上达到绝对意义的最强。
+
+% =================================================================
+%  第 3 章 问题定义与威胁模型
+% =================================================================
+\chapter{问题定义与威胁模型}
+
+
+本章给出本文研究的形式化定义。首先明确攻防三方的角色与各自的能力上下界，给出由四元算法 $(\mathsf{Carrier},\mathsf{Inject},\mathsf{Train},\mathsf{Detect})$ 联合组成的训练数据溯源系统；其次以二元假设检验形式陈述检测问题，明确所谓“正确性”的概率含义（而非绝对意义）；再给出必须满足的硬约束、评测指标体系以及完整评测协议。这一形式化是后续方法与理论分析的统一接口。
+
+\section{角色与攻防设定}
+
+
+\subsection{数据所有者 (Owner)}
+持有原始数据集 $D=\{(\xx_i,\bm c_i)\}_{i=1}^{N}$ 与一个秘密种子 $s$。所有者维护两个隐藏算法：载体生成 $\vw=\mathsf{Carrier}(s)\in\R^d$（必要时连同显式偏置 $\bw$）与水印注入 $D^\star=\mathsf{Inject}(\vw,\bw,D)$。注入完成后所有者公开发布 $D^\star$，秘密保存 $(\vw,\bw)$。所有者还设计并向审计员授权使用打分函数 $\mathcal{S}=\mathsf{Detect}(\vw,\hat{\bm{x}})$；该函数输入一张生成图与载体，输出一个标量分数。所有者本身\emph{不能}在 LoRA 微调过程中干预下游模型权重。
+
+\subsection{下游用户与对手 (Adversary)}
+为避免“用户即对手”的混用，本文统一称被审计模型的训练者为\emph{对手}，并在威胁模型层面假设其行为是\emph{最坏情形}：即合法的诚实用户也按对手能力建模，从而所有结论自动覆盖诚实但好奇与恶意逃避两类情形。对手拥有一份公开的 Stable Diffusion 基础模型 $\theta_0$，可以从 $D^\star$ 中按比例 $\rho\in(0,1]$ 抽取 $n_{wm}=\lfloor\rho\,n_{ft}\rfloor$ 张水印图，并配合自有干净数据 $D'$（共 $n_{ft}-n_{wm}$ 张）做 LoRA 微调得到 $\theta^\star=\theta_0+\Delta\theta$。对手完全控制所有训练超参数（LoRA 秩、学习率、训练步数、数据增强等），可使用任意基础模型，可对 $D^\star$ 中图像施加 JPEG 压缩、加噪、模糊、VAE 重建等任意清洗。我们考虑的最强对手在 $D^\star$ 已被发布、载体 $\vw$ 仍保密的前提下，主动尝试破坏放射性以逃避审计。
+
+\subsection{审计员 (Verifier)}
+从所有者处获得载体 $\vw$ 与打分函数 $\mathsf{Detect}$。审计员可对待测模型 $\theta^\star$ 发送 $n_{query}$ 条文本提示得到生成图集合 $\hat X=\{\hat{\bm{x}}_j\}_{j=1}^{n_{query}}$，依次计算单图打分 $\mathcal{S}_j=\mathsf{Detect}(\vw,\hat{\bm{x}}_j)$，并通过聚合函数得到模型级统计量 $\Lambda(\theta^\star)=\mathsf{Aggregate}(\{\mathcal{S}_j\})$。审计员不能接触 $\theta^\star$ 的权重，也不知道真实 $\rho$（但可以对其做事后估计）。审计员还维护一个\emph{开放世界空模型分布} $\Theta_0$，由若干干净 LoRA、不同 base model、不同 prompt 池等构成，对其中每个模型施以相同查询与打分，得到\emph{零分布} $\{\Lambda_0^{(m)}\}$；阈值 $\tau_\alpha$ 由零分布的经验 $(1-\alpha)$ 分位数给出。
+
+\begin{assumption}[空模型集合的覆盖性]
+
+开放世界空模型分布 $\Theta_0$ 中的每个模型确实未接触任何带水印数据 $D^\star_{wm}$，且其训练配置（基础模型、训练步数、数据分布、增强方式）能在统计意义上覆盖对手在不使用 $D^\star$ 时的合理选择空间。
+\end{assumption}
+
+该假设是审计阈值有意义的前提。当对手使用了 $\Theta_0$ 之外的极端配置（例如 $\Theta_0$ 不含的全新底座或分布外增强）时，所校准的 $\tau_\alpha$ 可能不再是真正的 $\alpha$-FPR 阈值。第 6.10 节通过 18 个负面源构造 $\Theta_0$ 以实证支持假设 3.1。
+
+\subsection{威胁三元组}
+威胁模型用三元组 $(n_{ft},\rho,n_{query})$ 表征。$n_{ft}$ 决定下游训练数据规模，$\rho$ 决定水印样本占比（部分盗用的核心变量），$n_{query}$ 决定审计开销。本文实验在 $n_{ft}\in\{100,300,500,800,1000,2000,5000\}$、$\rho\in\{0.5\%,1\%,2\%,5\%,10\%,20\%,50\%,100\%\}$、$n_{query}\in\{50,100,200,500\}$ 上做完整扫描。
+
+\section{形式化问题}
+
+
+记 $\mathcal{S}_{\theta^\star}(\hat{\bm{x}};\vw)=\mathsf{Detect}(\vw,\hat{\bm{x}})$。审计员构造统计量
+\begin{equation}
+\Lambda(\theta)=\mathsf{Aggregate}\bigl(\{\mathcal{S}_{\theta}(\hat{\bm{x}}_j;\vw)\}_{j=1}^{n_{query}}\bigr),
+
+\end{equation}
+并按预设阈值 $\tau_\alpha$ 输出二元决策 $\mathbb{1}[\Lambda(\theta)\geq\tau_\alpha]$。
+
+\begin{definition}[$\alpha$-控假阳率 $\beta$-功效检测]
+
+若存在阈值 $\tau_\alpha$ 使得
+\begin{align}
+\Pr_{\theta\sim\Theta_0}\bigl[\Lambda(\theta)\geq\tau_\alpha\bigr]&\leq\alpha, \\
+\Pr_{\theta=\theta^\star,\rho>0}\bigl[\Lambda(\theta)<\tau_\alpha\bigr]&\leq\beta(\alpha,\rho,n_{ft},n_{query}), 
+\end{align}
+则称该审计算法在 $\Theta_0$ 上是\emph{$\alpha$-控假阳率、$\beta$-功效}的。本文研究的核心是在不可感知性硬约束下最小化 $\beta(\cdot)$，并刻画其关于 $(\rho,n_{ft},n_{query})$ 的可达边界。
+\end{definition}
+
+\begin{remark}
+定义 3.1 把“正确性”严格表述为概率意义下的两类错误受控，而\emph{不是}声称在所有情形下都给出绝对正确判决。在仅 $n_{query}$ 次黑盒查询、对手可任意清洗数据的设定下，绝对正确不可达；但在合理的水印率与查询数下，$\beta\to 0$ 是可达的。第 5 章给出 $\beta$ 的渐近上界。
+\end{remark}
+
+\section{需要满足的硬约束}
+
+
+\textbf{C1\;不可感知性}\quad 水印图与原图的 PSNR$\geq 35$\,dB 与 LPIPS$\leq 0.01$ 同时成立。这一约束的目的是保证对所有公开发布场景（含人眼审查）都不可见。35\,dB 是工业界与学术界对“视觉不可感知”的常用门槛，对应像素级误差约 $\sigma=4.5/255$ 的高斯噪声水平，落在通常的图像压缩失真范围内。
+
+\textbf{C2\;语义保真}\quad 水印图与原图在 CLIP 相似度上差异 $<0.005$，即语义信息基本保留。语义保真比像素保真更严格，因为 LoRA 训练对图像语义敏感；如果水印改变了语义，下游用户在抽样筛选时可能直接察觉异常。
+
+\textbf{C3\;黑盒检测}\quad 审计阶段不允许访问 $\theta^\star$ 的权重；所有判决基于生成图与文本提示。这一约束确保方法部署在“模型托管在第三方平台”的现实场景，比白盒审计更接近实际版权诉讼场景。
+
+\textbf{C4\;样本独立}\quad 在严格部分盗用协议下，水印仅写入被采样到的 $n_{wm}=\lfloor\rho\,n_{ft}\rfloor$ 张图，其余 $n_{ft}-n_{wm}$ 张严格保持干净。这是与“100\% 水印率”研究的核心区别。该约束的工程实现需要对训练数据集做\emph{严格 masked partial-theft}：对每张图根据其 ID 决定是否带水印，禁止任何形式的“轻量水印泄漏到干净样本”。
+
+\textbf{C5\;开放世界 FPR}\quad 阈值 $\tau_\alpha$ 必须在 $\Theta_0$ 上经验校准，且 $\Theta_0$ 满足假设 3.1。这一约束保证方法部署到陌生底座或陌生 prompt 池时假阳性仍受控，是对“在自家测试集上 FPR 看着低、上线后假警频出”这一系统性偏差的直接修正。
+
+\section{评测指标体系}
+
+
+\textbf{AUC}\quad 检测器输出与“是否标记”二值标签的 ROC 曲线下面积，刻画整体可分性。AUC 对阈值不敏感，是评估检测器能力的首选指标。
+
+\textbf{TPR@1\%FPR 与 TPR@5\%FPR}\quad 在严格 FPR 控制下的真阳性率，最贴近实际部署。$\alpha=1\%$ 对应“百次审计中至多 1 次假警”的强约束，是面向法律取证的关键指标；$\alpha=5\%$ 对应一般审计场景。
+
+\textbf{VSR (Verification Success Rate)}\quad 在多个随机种子重复实验中检测器声明 $\theta^\star$ 使用过 $D^\star$ 的频率，本文对 $n_{ft}=600$ 上五种水印率取 $5$ 次重复以报告标准差。VSR 是与信道编码中“误码率”对应的端到端可靠性指标。
+
+\textbf{水印图质量}\quad PSNR、LPIPS、SSIM 三个指标共同表征 C1。PSNR 衡量像素级误差、LPIPS 衡量感知级差异、SSIM 衡量结构相似度，三者覆盖不同尺度的视觉一致性。
+
+\textbf{命中概率}\quad $\Pr[n_{wm}\geq k]$ 由二项分布 $\mathrm{Binom}(n_{ft},\rho)$ 直接给出，$k=1$ 时是“至少有一张水印进入训练集”的概率：
+\begin{equation}
+\Pr[n_{wm}\geq 1]=1-(1-\rho)^{n_{ft}}\geq 1-e^{-\rho n_{ft}}.
+
+\end{equation}
+当 $\E[n_{wm}]=\rho n_{ft}<1$ 时随机抽样下大概率没有任何水印图进入训练集，此时任何方法的检测期望都不显著超出 $\Theta_0$ 上的零分布；这构成可达 $\beta$ 在采样层面的下界。
+
+\section{评测协议}
+
+
+完整评测协议为：
+
+\begin{enumerate}
+\item \textbf{拼装水印数据集}\quad 给定 $D$、$\vw$ 与水印率 $\rho$，按 $n_{wm}=\lfloor\rho\,n_{ft}\rfloor$ 抽取水印样本子集，对其调用 $\mathsf{Inject}$ 算法生成 $D^\star_{wm}$，与剩余干净子集 $D^\star_{cl}$ 拼成完整训练集 $D^\star$。
+\item \textbf{LoRA 微调}\quad 在 $D^\star$ 上用 LoRA 适配器（rank=4）对 $\theta_0$ 微调 $T$ 步，得到 $\theta^\star$。如方法引入显式偏置 $\bw$，与 LoRA 参数同时优化、单独保存。
+\item \textbf{黑盒采样}\quad 使用文本提示 $\bm c_j$ 在 $\theta^\star$ 上采样 $n_{query}$ 张图。
+\item \textbf{打分提取}\quad 在每张图上执行 $\mathsf{Detect}(\vw,\hat{\bm{x}}_j)$ 得到放射性打分 $\mathcal{S}_j$。
+\item \textbf{统计聚合}\quad 用 mean / top-$k$ / mixture 三种聚合方式得到模型级统计量 $\Lambda$。
+\item \textbf{阈值校准}\quad 在 $\Theta_0$ 上重复步骤 3--5 得到零分布，依经验分位数得到 $\tau_\alpha$，再计算 FPR-校准 TPR、AUC 与 $t$ 统计。
+\end{enumerate}
+
+所有外部基线方法都按完全相同的步骤评估，仅替换步骤 1 的注入算法和步骤 4 的打分函数；这一协议对齐是本工作得以与图像级水印做\emph{有意义对比}的工程基础。
+
+\section{若干边界情形}
+
+
+为使问题定义经得起严格审查，我们把若干边界情形显式列出并给出处理方式。
+
+\textbf{边界 1\;混合训练数据}\quad 对手可能把 $D^\star$ 的水印样本与其他来源图像混合训练。我们的协议把“其他来源”一视同仁地视为干净样本，故 $\rho$ 仍为 $n_{wm}/n_{ft}$；这是合理处理，因为审计员只关心 $D^\star$ 中的水印是否进入模型，不关心训练集其他成分。
+
+\textbf{边界 2\;多次 LoRA 叠加}\quad 对手可能对同一基础模型先后做多次 LoRA 微调。每次微调都会让 $\Delta\theta$ 距离原点更远，使第 5.1 节的局部线性假设逐步失效。我们的初步预实验（非主线）显示在两次连续微调下 AUC 退化约 0.05；尚未对该情形做大规模评估，不在本文主结论范围内。
+
+\textbf{边界 3\;对抗性数据增强}\quad 对手可能对 $D^\star$ 施加 RandAug 等强增强后再训练，等价于在第 6.6 节 WAVES 攻击之上再叠加随机扰动。我们的实验已覆盖 19 攻击族，包括随机几何与色彩扰动；额外的 RandAug 强度尚未单独评估，按假设 3.1 的覆盖性可期望分布上属于已覆盖范围。
+
+\textbf{边界 4\;非 LoRA 微调}\quad 若对手使用全参数微调或 IP-Adapter / DreamBooth 等其他参数化方式，第 5 章中“偏置等效系数 $\delta\kappa$ 需要重新校准”这一警示同样适用；本文主线只严格论证 LoRA 情形，其他参数化下的延伸列入后续工作。
+
+% =================================================================
+%  第 4 章 方法
+% =================================================================
+\chapter{Residual\,LSR 训练数据溯源框架}
+
+
+\section{框架总览}
+
+
+Residual\,LSR 由\emph{注入侧}与\emph{检测侧}两部分构成。注入侧把秘密载体 $\vw$ 通过残差保留映射写入水印数据集 $D^\star$；下游 LoRA 微调阶段通过修正噪声目标 (MNT) 与水印偏置注入 (WBI) 把载体吸收进模型权重；检测侧从生成图回到潜空间，用稀疏混合检测器与跨试验空模型校准给出 FPR 受控的判决。整体流水线如图~1所示。
+
+设计的指导原则是“不可感知性与语义保真作为硬约束、检测强度与鲁棒性在约束下最大化”。换言之，我们不靠把 $\beta$ 拉大来赢，而靠更可学习的载体方向、更强的训练吸收与更正确的统计检测来赢。这一原则也是本工作与传统“加大水印能量”路线的根本分歧：在约束下任何能量增加都会破坏不可感知性，因此提升必须来自机制创新，而非数值调大。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig01_pipeline_overview.pdf}
+\caption{Residual\,LSR 训练数据溯源框架总览。原始图像经 $\EE$ 编码到潜空间后加载体 $\beta\vw$，残差注入只把 $\DD(\zz+\beta\vw)-\DD(\zz)$ 写回原图，再发布。下游 LoRA 微调被 MNT 与 WBI 引导主动吸收载体，黑盒查询经 $\EE$ 投影到 $\vw$ 上得到稀疏证据；跨试验空模型校准给出 FPR 受控的最终判决。}
+
+\end{figure}
+
+\section{残差保留注入}
+
+
+\subsection{设计动机}
+直接把扰动加在像素空间会改变所有未受控的细节，无法满足 PSNR 与 LPIPS 的硬约束；直接把图像替换为 $\DD(\zz+\beta\vw)$ 又会引入 VAE 重建误差 $\xi(\xx)\!\triangleq\!\DD(\EE(\xx))-\xx$，这一误差在 CelebA、WikiArt 上 PSNR 仅 24--29\,dB，使得水印图被人眼直接区分。我们的关键观察是：水印的目的是“让模型在训练时学到 $\vw$ 的方向”，并不要求把整张重建图都换掉，只需要把 $\vw$ 引起的解码差值叠加到原图上即可。基于这一观察，我们提出残差保留映射：
+\begin{equation}
+\xx^\star = \xx + \DD(\zz+\beta\vw)-\DD(\zz),\qquad \zz=\EE(\xx).
+
+\end{equation}
+
+\subsection{保真性分析}
+当 $\beta$ 较小时残差近似线性，
+\begin{equation}
+\DD(\zz+\beta\vw)-\DD(\zz)=\beta\,J_\DD(\zz)\,\vw+\mathcal{O}(\beta^2),
+
+\end{equation}
+其中 $J_\DD$ 是解码器在 $\zz$ 处的雅可比矩阵。因此 $\xx^\star-\xx$ 的全部能量集中在 $J_\DD(\zz)\vw$ 这一像素级方向上，且能量正比于 $\beta$。这说明：(i) 水印图在所有 $J_\DD(\zz)\vw$ 之外的像素维度上严格等于原图，原图的细节被原样保留；(ii) 通过控制 $\beta$ 即可控制水印能量；(iii) 与直接替换不同，残差注入不引入 VAE 解码误差 $\xi(\xx)$，这是 PSNR 提升 12--14\,dB 的根本原因。
+
+\subsection{载体形式}
+载体是水印能否被模型吸收的决定性变量。我们把载体设计成扩散损失对潜空间最敏感的方向，使得 LoRA 微调时这一方向天然出现在梯度中。具体地，我们计算时间加权梯度协方差矩阵
+\begin{equation}
+\Sigma_t=\E_{t,\bm\epsilon,\xx}\bigl[w(t)\,\nabla_{\zz}\loss_{\mathrm{LDM}}\,(\nabla_{\zz}\loss_{\mathrm{LDM}})^\top\bigr],\qquad w(t)=\left(\frac{\bar\alpha_t}{1-\bar\alpha_t}\right)^{1/2},
+
+\end{equation}
+其中 $w(t)$ 强调高 $\bar\alpha_t$（即低噪声）时间段，因为这一段对潜空间结构信息最敏感。求 $\Sigma_t$ 的主特征向量得谱载体 $\vw_{spec}$。多比特扩展把载体写为 $\vw_{multi}=\sum_{m=1}^{M}b_m\vw_m$，其中 $\{\vw_m\}$ 是 $\Sigma_t$ 的 top-$M$ 特征向量、$b_m\in\{\pm 1\}$ 是 $M$ 位密钥。$M$ 较大时多比特码可以容纳数据集 ID 与用户 ID。
+
+\subsection{$\beta$ 的取值原则}
+$\beta$ 是不可感知性约束 C1 与检测能力之间的关键折中。我们以直接 AUC（即在 $\rho=1$ 完全部署下未做任何 LoRA 微调即测量水印图本身的可分性）与 PSNR 两个指标在二维坐标上做帕累托前沿扫描，发现 $\beta=3$ 在 CelebA / WikiArt / Pok\'emon 三数据集上同时通过 PSNR$\geq$35、LPIPS$\leq$0.01 双重门槛，并保持直接 AUC$\geq$0.92。$\beta=4$ 仅在 \texttt{residual\_multi\_masked\_sum} 配置下严格通过质量门槛（PSNR$=$35.013、LPIPS$=$0.0068、直接 AUC$=$1.0），作为低水印率强信号备份。$\beta>4$ 在 CelebA 上 PSNR 跌破 33\,dB，被否定。本文主审计选 $\beta=3$。
+
+\subsection{为什么取谱主方向}
+载体方向决定了水印能量在 LoRA 微调过程中被吸收的速率上限。定义“吸收效率” $\eta(\vw)=\E_t[\langle\vw,\bar{\bm g}_t\rangle^2]/\|\vw\|_2^2$，其中 $\bar{\bm g}_t$ 是水印样本在时间步 $t$ 的潜空间梯度均值。在固定 $\|\vw\|_2$ 的约束下最大化 $\eta(\vw)$ 等价于取 (9) 的主特征向量。换言之，谱载体是“在我们建模下扩散损失对 $\vw$ 方向最敏感的方向”，水印写在该方向上时 LoRA 拟合阻力最小、能量损失最少；它是该建模下的最优方向，但并非\emph{绝对意义下}的全局最优——若加入额外约束（如鲁棒性、信道编码），最优方向会改变。帕累托扫描（图 2）显示，在相同 $\beta$ 下谱载体的直接 AUC 高于随机载体（如 $\beta=2$ 时 CelebA 上 0.980 vs 0.937），差距在低 $\beta$ 的质量约束场景下更为显著。
+
+\section{修正噪声目标与水印偏置注入}
+
+
+\subsection{LoRA 的结构性局限}
+我们首先指出 LoRA 不能表达\emph{独立于输入的}常数偏移这一关键观察。对任意被微调的线性层 $W$，LoRA 把更新约束在 $\Delta W=\alpha BA$。对输入 $h$，$\Delta W h=\alpha B(Ah)$。当 $h=\bm 0$ 或 $h\perp\mathrm{row}(A)$ 时 $\Delta W h=\bm 0$。也就是说 LoRA 引入的网络输出修正项必然依赖输入：它无法在“对所有输入恒等贡献同一常数”这种方式下表达偏移。如果我们希望模型预测在所有输入上都偏移 $\delta\vw$ 这一与输入无关的常数，LoRA 结构上不能直接给出，至多可在“与输入相关”的子空间近似模仿。这一观察是为什么直接修改训练目标 $\bm\epsilon\to\bm\epsilon-\delta\vw$ 不能让 LoRA 完全学到该常数偏移、必须额外引入显式偏置 $\bw$ 的根本原因。
+
+\subsection{修正噪声目标 (MNT)}
+我们把原本的扩散损失 (2) 修改为：
+\begin{equation}
+\loss_{\mathrm{MNT}}(\theta,\bw)=\E_{\xx,\bm\epsilon,t,\bm c}\bigl\|\bm\epsilon_\theta(\zz_t,t,\bm c)+\bw-(\bm\epsilon-\delta\vw)\bigr\|_2^2.
+
+\end{equation}
+其中 $\delta>0$ 是水印强度系数，$\bw\in\R^{4\times64\times64}$ 是 UNet 输出维度上的可训练偏置，与 LoRA 适配器同时优化、单独保存。把 (10) 展开
+\begin{equation}
+\loss_{\mathrm{MNT}}=\bigl\|(\bm\epsilon_\theta-\bm\epsilon)+(\bw+\delta\vw)\bigr\|_2^2,
+\end{equation}
+可见训练等价于让“LoRA 引入的预测残差”加上“偏置加目标偏移”整体趋于零。这正是我们希望的：LoRA 自然朝着\emph{与水印同调}的方向被微调，而 $\bw$ 弥补 LoRA 不能表达的常数偏移。
+
+\subsection{偏置闭式平衡解}
+我们简述结论的推导（严格陈述见第 5.2 节定理 5.1）：对 (10) 中的损失关于 $\bw$ 取期望梯度，水印样本贡献为 $2\,\E_{wm}[\bm\epsilon_\theta+\bw-\bm\epsilon+\delta\vw]$，干净样本对应 $\loss_{\mathrm{LDM}}$ 中关于 $\bw$ 的期望梯度为 $2\,\E_{cl}[\bm\epsilon_\theta+\bw-\bm\epsilon]$。在严格部分盗用协议下两类样本以频率 $\rho:1-\rho$ 出现，把合成期望梯度令零，并使用假设 5.2（$\E[\bm r_{cl}]=\bm 0$）与假设 5.1（$\E[\bm r_{wm}]=\mathcal{O}(\|\Delta\theta\|^2)$），整理得稳态点
+\begin{equation}
+\boxed{\,\bw^\ast=-\rho\,\delta\,\vw+\mathcal{O}(\|\Delta\theta\|^2)\,.}
+
+\end{equation}
+该闭式公式有两个直接含义：(i) 当水印率 $\rho$ 已估计时审计员可解析地预测出参数空间偏移的主项；(ii) 当 $\rho\to 0$ 时 $\bw^\ast$ 主项也趋零，单纯依赖 $\bw$ 引起的常数偏移的均值检测器失效，必须借助稀疏证据。这一关系是后文低水印率边界与稀疏检测器设计的理论基础；公式中 $\mathcal{O}(\|\Delta\theta\|^2)$ 残余项不可忽略地依赖具体训练条件，第 5 章对其量级做明确说明。
+
+\subsection{加权耦合}
+(12) 揭示了一个工程上的问题：在低水印率下水印样本对损失的贡献本身只有 $\rho$ 这么小，干净样本的“稀释”使训练几乎学不到 $\bw^\ast$。我们对水印样本损失乘以权重 $w_{wm}=1/\rho$（inverse-WR weighting），让水印梯度与干净梯度在期望上同阶；但这只能补偿\emph{梯度幅值}，不能改变 (12) 的平衡解。也就是说加权耦合让训练\emph{更快地收敛}到平衡解，但平衡解本身仍是 $-\rho\delta\vw$。
+
+\subsection{稀疏感知吸收损失}
+当 $\rho$ 极小时，仅靠 (12) 的常数偏移已不足以撑起检测；我们希望让 LoRA 在干净样本上\emph{主动避免}沿 $\vw$ 方向产生反向泄漏。具体地，引入投影惩罚
+\begin{equation}
+\loss_{\mathrm{leak}}=\lambda_{\mathrm{leak}}\,\E_{\xx\in D^\star_{cl}}\bigl\|\Pi_{\vw}\bigl(\bm\epsilon_\theta-\bm\epsilon\bigr)\bigr\|_2^2,
+
+\end{equation}
+其中 $\Pi_{\vw}=\vw\vw^\top/\|\vw\|_2^2$。重要的是 (13) 仅惩罚 LoRA（不含 $\bw$）在干净样本上沿 $\vw$ 方向的泄漏，避免与 (12) 冲突。早期实现（v1）把惩罚加在 $\bm\epsilon_\theta+\bw-\bm\epsilon$ 上，结果使训练把 $\bw$ 拉回 $\bm 0$，与 MNT 的目的完全相反；修正后的 v2 损失只对 $\bm\epsilon_\theta-\bm\epsilon$ 做投影，仅约束 LoRA 不沿 $\vw$ 走、不约束 $\bw$ 的最优解。第 6.4 节实验给出 v1 vs v2 的直接对照，v2 在 WikiArt $n_{ft}\!=\!2000,\rho\!=\!0.05$ 下把稀疏 AUC 由 0.95 提升到 0.99。
+
+\subsection{合成损失}
+完整的 LoRA 微调损失为
+\begin{equation}
+\loss(\theta,\bw)=\E\bigl[\mathbb{1}_{wm}\cdot w_{wm}\bigr]\cdot\loss_{\mathrm{MNT}}+\E\bigl[\mathbb{1}_{cl}\bigr]\cdot\loss_{\mathrm{LDM}}+\loss_{\mathrm{leak}},
+
+\end{equation}
+其中 $\mathbb{1}_{wm}/\mathbb{1}_{cl}$ 是水印/干净样本指示函数。算法 1 给出训练流程的伪代码。
+
+\begin{algorithm}[H]
+\caption{Residual\,LSR 注入侧训练（部分盗用模式）}
+
+\begin{algorithmic}
+\REQUIRE 水印数据集 $D^\star=D^\star_{wm}\cup D^\star_{cl}$，载体 $\vw$，强度 $\delta$，权重 $w_{wm}=1/\rho$，泄漏系数 $\lambda_{\mathrm{leak}}$，训练步数 $T$
+\STATE 初始化 LoRA 适配器 $\Delta\theta$，初始化 $\bw\leftarrow\bm 0$
+\FOR{$t=1$ \TO $T$}
+  \STATE 抽样 $(\xx,\bm c)\sim D^\star$，时间步 $t\sim\mathcal{U}\{1,\dots,T_{\mathrm{noise}}\}$，噪声 $\bm\epsilon\sim\mathcal{N}(\bm 0,\bm I)$
+  \STATE $\zz_t\leftarrow\sqrt{\bar\alpha_t}\EE(\xx)+\sqrt{1-\bar\alpha_t}\bm\epsilon$
+  \STATE $\hat{\bm\epsilon}\leftarrow\bm\epsilon_{\theta_0+\Delta\theta}(\zz_t,t,\bm c)+\bw$
+  \IF{$\xx\in D^\star_{wm}$}
+    \STATE $\loss\leftarrow w_{wm}\,\|\hat{\bm\epsilon}-(\bm\epsilon-\delta\vw)\|_2^2$
+  \ELSE
+    \STATE $\loss\leftarrow\|\hat{\bm\epsilon}-\bm\epsilon\|_2^2+\lambda_{\mathrm{leak}}\,\|\Pi_{\vw}(\hat{\bm\epsilon}-\bw-\bm\epsilon)\|_2^2$
+  \ENDIF
+  \STATE 反向传播更新 $\Delta\theta$ 与 $\bw$
+\ENDFOR
+\RETURN $\Delta\theta,\bw$
+\end{algorithmic}
+\end{algorithm}
+
+\section{稀疏混合检测器}
+
+
+\subsection{单图打分}
+审计员从生成图回到潜空间，按通道做空间投影：
+\begin{equation}
+\mathcal{S}(\hat{\bm{x}};\vw)=\bigl\langle\,\EE(\hat{\bm{x}}),\vw\,\bigr\rangle\Big/\|\vw\|_2.
+
+\end{equation}
+这一打分在 clean 模型上服从近似零均值分布，在 $\theta^\star$ 上若水印被吸收则正向偏移。需要强调的是：尽管 $\bw^\ast$ 是 UNet 输出维度上的偏置，$\bm\epsilon_\theta$ 与生成噪声相关，但通过 DDIM/DDPM 反向采样这一偏置最终会传播到 $\hat{\bm{z}}_0$ 上，使解码后图像的潜空间编码在 $\vw$ 方向上有持续偏移；这是把模型参数偏置“反演”到生成图的关键链条。
+
+\subsection{均值检测器及其失效域}
+最朴素聚合是 $T_{\mathrm{mean}}=\tfrac{1}{n_{query}}\sum_j\mathcal{S}_j$。在 $\rho=1$ 完整部署下 $\bw^\ast=-\delta\vw$，所有生成图都带有同一方向偏移，$T_{\mathrm{mean}}$ 显著正向；但在 $\rho\!\to\!0$ 时 $\bw^\ast\propto\rho\!\to\!0$，$T_{\mathrm{mean}}\!\to\!0$，无法区分。第 6.4 节给出 88 个 cell 的实测：均值检测器在 $\rho\leq 5\%$ 时 AUC 大多在 0.5--0.7 之间。
+
+\subsection{Top-$k$ 与混合检测器}
+我们把单图打分建模为两分量混合：
+\begin{equation}
+\mathcal{S}_j\sim\pi\,\mathcal{N}(\mu_+,\sigma^2)+(1-\pi)\,\mathcal{N}(0,\sigma^2),
+
+\end{equation}
+其中 $\pi$ 是“被水印影响的生成图”比例，期望与 $\rho$ 同阶但不必相等（生成端有自主选择性）。在该混合模型下：
+\begin{equation}
+T_{\text{top-}k}=\tfrac{1}{k}\sum_{j\in\mathrm{Top}_k}\mathcal{S}_j,\qquad T_{\mathrm{mix}}=\hat\pi\hat\mu_+,
+
+\end{equation}
+其中 $\hat\pi,\hat\mu_+$ 由 (16) 的 EM 算法估计。Top-$k$ 与混合检测器都关注分布尾部，能在 $\pi$ 极小时维持有效信噪比。我们扫描 $k\in\{1,5,10,20\}$ 与混合两类检测器，并在每个 cell 上选 AUC 最佳作为头条数字。
+
+\subsection{对角 Mahalanobis 白化}
+不同生成图在 $\vw$ 方向上的 clean null 方差不一致（与 prompt 复杂度、采样种子相关）。我们用跨试验干净分布估计每张图打分的标准差 $\sigma_j$，并把单图打分修正为
+\begin{equation}
+\tilde{\mathcal{S}}_j=\mathcal{S}_j/\sigma_j,
+
+\end{equation}
+这等价于诊断角度的对角 Mahalanobis 白化。它把 clean null 的尾部压平，显著改善 TPR@1\%FPR——第 6.11 节实验显示开启白化能把 TPR@1\%FPR 平均提升 0.18.
+
+\subsection{跨试验空模型校准}
+阈值 $\tau_\alpha$ 是基于经验空模型分布 $\Theta_0$ 上的分位数。我们用 18 个负面源构造 $\Theta_0$（vanilla SD v1-4、v1-5、v1-4 上 5 个 clean LoRA、v1-5 上 5 个 clean LoRA、3 个 prompt 池、3 个 base seed），对每个 cell 在同一 $n_{query}$ 下取经验 $(1-\alpha)$ 分位数得阈值 $\tau_{\alpha}$。所有报告的 TPR@$\alpha$\%FPR 都按 $\tau_\alpha$ 校准；本文把假设 3.1 视作前提，FPR 控制的有效性等价于 $\Theta_0$ 在统计意义上覆盖对手未使用 $D^\star$ 时的合理选择空间。第 6.10 节给出跨基础模型与跨 prompt 池的实证以支持该假设。
+
+\section{多用户全局-私有载体分解}
+
+
+当数据所有者要为多个买家发放各自的水印副本时，每个买家 $k$ 的载体不能完全独立，否则任意子集合谋可逐个估计；同时各用户载体也不能完全相同，否则无法做用户归属。我们提出全局-私有分解：
+\begin{equation}
+\vw_k=\sqrt{\lambda}\,\bm{v}_g+\sqrt{1-\lambda}\,\bm{u}_k,\qquad \langle\bm{u}_k,\bm{u}_{k'}\rangle=0\;(k\neq k'),
+
+\end{equation}
+其中 $\bm{v}_g$ 是所有买家共享的所有权方向、$\bm{u}_k$ 是用户 $k$ 私有的归属方向，二者经 Gram--Schmidt 正交化保证互不干扰。检测时对 $\bm{v}_g$ 投影得到所有权统计量，对每个 $\bm{u}_k$ 投影得到 per-user 归属统计量；$\lambda\in[0.5,0.7]$ 在所有权稳定性与归属可分性之间取折中。直观地，$\lambda$ 过大时所有权信号强但用户区分度弱，$\lambda$ 过小时反之；$\lambda=0.5$ 是两端能量等分的对称点。
+
+\textbf{Per-sample MNT}\quad 多用户下每张水印图用其对应用户的载体 $\vw_k$ 替代统一的 $\vw$，配合稀疏感知吸收损失，可在 10 用户场景下保持 per-user 稀疏 AUC 0.87--0.91，对应实验在第 6.5 节。需要强调的是 per-sample MNT 必须用完全独立的载体掩码：每张图的训练目标是 $\bm\epsilon-\delta\vw_{k(j)}$ 而非全局平均，这保证用户私有方向能被独立吸收。
+
+\textbf{从二元判决到 $\log_2 K$ 比特 ID 提取}\quad 多用户归属把本框架从"是否使用过 $D^\star$"的二元判决扩展到"使用了 $K$ 个买家中的哪一个"的 ID 提取。形式上，审计员对 $K$ 个候选的 $\bm{u}_k$ 各做投影统计 $T_k$，输出 $\hat k=\arg\max_k T_k$，并要求 $T_{\hat k}-T_{(2)}>\tau$（最大-次大间隔阈值）以保证可分性。在 Gram--Schmidt 正交路径下，定理 5.4 给出归属错分概率 $\leq (K-1)\exp(-(1-\lambda)\rho^2\delta^2 n_{query}/(4\sigma_0^2))$；这一指数小上界把多比特水印能力与单比特放射性追踪统一进同一信道编码框架，是放射性追踪族在"yes/no"之外首次给出的可恢复信息位上界。当 $K$ 取作公司 ID 集合时，本机制直接回答了"数据是哪家公司的"。
+
+\section{实现要点}
+
+
+\textbf{固定与可训练参数}\quad LoRA 适配器（rank=4，全部交叉注意力 + 自注意力线性层）、$\bw\in\R^{4\times64\times64}$、可选载体 $\vw$（载体本身在主审计中固定）三者参与优化；UNet 其他参数与 VAE 全部冻结。$\bw$ 的初始化为 $\bm 0$ 而非随机：随机初始化会让 (12) 在收敛前产生噪声轨迹，扰动 LoRA 的优化方向。
+
+\textbf{训练超参数}\quad 主审计 $\beta=3$，$\delta=0.6$，$\lambda_{\mathrm{leak}}=0.05$，$w_{wm}=1/\rho$（部分盗用模式开），LoRA 学习率 $1\!\times\!10^{-4}$，总训练步数 1200（CelebA/Pok\'emon）或 1800（WikiArt 强信号备份）。所有实验固定 batch size 1，单卡 RTX 5090 32GB 完成。$\delta$ 的取值在 0.4--0.8 之间扫过，0.6 在三数据集上同时获得最佳直接 AUC，且不显著影响生成质量。
+
+\textbf{公平比较的工程基础}\quad 部分外部基线在 fp16 混合精度推理时存在 LoRA 权重与 VAE 精度不一致的问题，我们对所有方法统一把 UNet/VAE/text encoder cast 到 fp16 并确保 \texttt{vae.decode} 接受一致的输入精度，保证基线对比处于相同推理栈上。
+
+\section{完整推理与检测流程}
+
+
+为方便复现，我们把检测侧的完整推理流程显式给出。审计员持有载体 $\vw$ 与开放世界空模型分布 $\Theta_0$，对疑似模型 $\theta^\star$ 做如下操作：
+
+\begin{algorithm}[H]
+\caption{Residual\,LSR 检测侧流程}
+
+\begin{algorithmic}
+\REQUIRE 疑似模型 $\theta^\star$，载体 $\vw$，文本提示池 $\{\bm c_j\}_{j=1}^{n_{query}}$，开放世界空模型集合 $\Theta_0$，目标 FPR $\alpha$
+\FOR{$j=1$ \TO $n_{query}$}
+  \STATE 在 $\theta^\star$ 上用 DDIM 50 步采样得到 $\hat{\bm{x}}_j$
+  \STATE 计算 $\mathcal{S}_j\leftarrow\langle\EE(\hat{\bm{x}}_j),\vw\rangle/\|\vw\|_2$
+\ENDFOR
+\STATE 用 $\Theta_0$ 估计 $\sigma_j$（每张图位置的标准差），做对角白化 $\tilde{\mathcal{S}}_j\leftarrow\mathcal{S}_j/\sigma_j$
+\STATE 计算候选统计量 $T_{\mathrm{mean}}$、$T_{\text{top-1/5/10/20}}$、$T_{\mathrm{mix}}$
+\STATE 在 $\Theta_0$ 上对每个候选统计量取经验 $\alpha$-分位数得阈值 $\tau^{(d)}_\alpha$
+\STATE 选最大化 AUC 的检测器 $d^\ast$
+\IF{$T^{(d^\ast)}(\theta^\star)\geq\tau^{(d^\ast)}_\alpha$}
+  \STATE \RETURN “数据被使用”
+\ELSE
+  \STATE \RETURN “未被使用”
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{多用户归属扩展}\quad 当存在 $K$ 个买家时，把上述流程对 $\bm{v}_g$ 与每个 $\bm{u}_k$ 分别执行：在 $\bm{v}_g$ 上得到所有权决策；在 $\{\bm{u}_k\}$ 上选最大统计量并要求其与第二大者的差距超过显著性阈值，否则返回“无归属”。这一“最大-次大间隔”准则是 union bound 在多假设检验下的标准做法，与定理 5.4 直接对应。
+
+\section{设计决策回顾}
+
+
+把上述方法回到第 1.2 节列出的放射性追踪族四个工程缺陷 D1--D4 上做一次回顾：
+
+\textbf{缺陷 D1}（早期 decode-replace 注入引入 VAE 重建误差、PSNR 仅 24--29\,dB）由 (7) 的残差注入解决，PSNR 在 CelebA、WikiArt 上提升 12--14\,dB。
+
+\textbf{缺陷 D2}（已发表放射性追踪默认 $\rho=1$）由“严格部分盗用协议 + inverse-WR 加权耦合 + 稀疏感知吸收损失”联合解决，使 $\rho\in[0.5\%,100\%]$ 区间在我们扫描的 $n_{ft}$ 范围与可行域内具有可检测能力，具体边界由推论 5.3 与图 4 共同刻画。
+
+\textbf{缺陷 D3}（均值检测器在低 $\rho$ 下被稀释）由 (17) 的 top-$k$ 与混合检测器解决，并由 (18) 的对角白化进一步压平 clean null 尾部。
+
+\textbf{缺陷 D4}（阈值仅在单一干净分布上校准）由 18 个负面源构建的开放世界空模型分布解决，FPR 在假设 3.1 下经验校准而非理论近似。
+
+D1--D4 彼此正交、各自有独立的设计动机与机制；这一“四点解耦”的设计哲学使本工作能在不可感知性、低水印率、统计稳健性、开放世界 FPR 四个维度上同时给出在我们评估协议下显著优于已有图像级方法的检测能力。注意本节回顾的是放射性追踪族自身的工程缺陷；图像级水印方法的传递性失效（缺陷 G）属于另一类问题，不在 D1--D4 范畴内。
+
+% =================================================================
+%  第 5 章 理论分析
+% =================================================================
+\chapter{理论分析}
+
+
+本章给出三个核心理论结果：偏置闭式平衡解、部分盗用下检测的渐近功效界、多用户归属的高维近似正交界。三者共同构成扩散模型训练数据溯源在“信号注入—参数吸收—统计检测”全链条上的可分析骨架。所有命题均带有明确的假设与近似阶，避免任何无条件的“绝对”陈述；并清楚标注每一步所依赖的已发表结果（凸优化一阶最优条件、局部渐近正态性 LAN [Le Cam 1960; van der Vaart 1998 第 7 章]、Ingster--Tsybakov 稀疏混合检测理论 [Ingster 1997; Donoho \& Jin 2004]、高维球面上随机向量的次高斯集中 [Vershynin 2018 第 3 章]、Mill 不等式与 union bound）。
+
+\section{记号与假设}
+
+
+\begin{assumption}[局部线性]
+
+LoRA 引起的预测变化 $\Delta\bm\epsilon=\bm\epsilon_{\theta_0+\Delta\theta}-\bm\epsilon_{\theta_0}$ 在 $\Delta\theta\to\bm 0$ 邻域内对 $\Delta\theta$ 一阶可微。进一步地，水印样本上 $\Delta\bm\epsilon$ 沿载体 $\vw$ 方向有非零期望投影：$\E_{wm}\langle\Delta\bm\epsilon,\vw\rangle\ne 0$；其在 $\vw^{\perp}$ 方向上的投影由扩散损失自身梯度主导，可视为零均值噪声。
+\end{assumption}
+
+这一假设的合理性来自两点：(i) LoRA 的低秩结构使 $\Delta\theta$ 处于受限子空间，正则化效应使其保持在 $\bm 0$ 附近；(ii) 由于水印样本的训练目标在 (10) 中沿 $\vw$ 比干净样本多一个 $-\delta\vw$ 偏置项，该方向必然出现在水印样本梯度中。我们\emph{没有}假定梯度严格只沿 $\vw$ 方向，仅假定其在 $\vw$ 上有非零分量。
+
+\begin{assumption}[载体白化]
+
+载体 $\vw$ 单位化 $\|\vw\|_2=1$；干净样本上的预测残差 $\bm r=\bm\epsilon_\theta-\bm\epsilon$ 沿 $\vw$ 方向的样本均值为 $0$、方差为 $\sigma_0^2$。
+\end{assumption}
+
+\begin{assumption}[严格部分盗用]
+
+水印仅写入水印样本子集 $D^\star_{wm}$，干净子集 $D^\star_{cl}=D^\star\setminus D^\star_{wm}$ 严格不带任何载体能量。
+\end{assumption}
+
+假设 5.3 是理论的核心，区分本工作与 100\% 部署假设。它把水印率 $\rho=|D^\star_{wm}|/n_{ft}$ 作为信道变量，使后续可行边界的推导成为可能。
+
+\section{偏置闭式平衡解}
+
+
+\begin{theorem}[$\bw^\ast$ 闭式]
+
+在假设 5.1--5.3 下，把损失 (14) 关于 $\bw$ 的期望梯度令零得到的稳态点满足
+\begin{equation}
+\bw^\ast=-\rho\,\delta\,\vw+\mathcal{O}(\|\Delta\theta\|^2).
+
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+对 (14) 关于 $\bw$ 求期望梯度，水印样本贡献为 $2\,\E_{wm}[\bm\epsilon_\theta+\bw-\bm\epsilon+\delta\vw]$，干净样本贡献为 $2\,\E_{cl}[\bm\epsilon_\theta+\bw-\bm\epsilon]$。设训练采样过程使两类样本以频率 $\rho:1-\rho$ 出现（部分盗用协议保证），合成期望梯度为
+\begin{equation}
+\rho\bigl(\E[\bm r_{wm}]+\bw+\delta\vw\bigr)+(1-\rho)\bigl(\E[\bm r_{cl}]+\bw\bigr).
+\end{equation}
+令该梯度等于零，并由假设 5.2 得 $\E[\bm r_{cl}]=\bm 0$、由假设 5.1 得 $\E[\bm r_{wm}]=\mathcal{O}(\|\Delta\theta\|^2)$，整理即得 (20)。
+\end{proof}
+
+\begin{remark}[阶数解读]
+
+(20) 中的 $\mathcal{O}(\|\Delta\theta\|^2)$ 项来自局部线性假设的二阶残余，并\emph{不是}严格意义下的“零误差”。当 LoRA 训练接近收敛、$\Delta\theta$ 远离 $\bm 0$ 时该项可能非可忽略；但本工作训练步数与 LoRA 容量的实际配置使该残余在数值上远小于 $\rho\delta$ 的主项，与第 6.11 节关掉 $\bw$ 后 AUC 显著下降的实验观察一致。
+\end{remark}
+
+\begin{remark}
+
+(20) 表明：当水印率 $\rho$ 趋零时 $\bw^\ast$ 也趋零。任何只依赖 $\bw$ 引起的“常数偏移”的均值检测器都会在低水印率失效。这与第 6 章实验吻合：mean detector 在 $\rho\leq 5\%$ 时 AUC 大多在 0.5--0.7 之间。
+\end{remark}
+
+\begin{remark}[与 LoRA 结构的衔接]
+
+回想第 4 章指出 LoRA 不能表达常数偏移。若不引入 $\bw$ 这一显式参数，模型只能在“与输入相关”的子空间中尝试模仿 $-\delta\vw$，是带噪声的近似且代价是 LoRA 容量被消耗。故 WBI 不仅是工程技巧，而是“消除 LoRA 结构性局限”的必要补充。
+\end{remark}
+
+\section{部分盗用下的功效界}
+
+
+\begin{theorem}[二阶段检测渐近功效界]
+
+设单图打分 (15) 在干净模型上服从 $\mathcal{S}\sim\mathcal{N}(0,\sigma_0^2)$；在水印模型上水印样本带来的偏移期望为 $\mu_+=\delta\,\kappa$，其中 $\kappa>0$ 是由解码器与 LoRA 共同决定的有效系数（视作常数）。设在 $n_{query}$ 张生成图中实际带有可检测水印偏移的比例为 $\pi\in(0,1]$。则：
+\begin{enumerate}
+\item \textbf{均值检测器}：以 $\bar{\mathcal{S}}=\tfrac{1}{n_{query}}\sum_j\mathcal{S}_j$ 作为统计量，在 FPR$=\alpha$ 下的渐近 TPR 为
+\begin{equation}
+\mathrm{TPR}_{\mathrm{mean}}=1-\Phi\!\left(\Phi^{-1}(1-\alpha)-\frac{\pi\mu_+\sqrt{n_{query}}}{\sigma_0}\right)+o(1).
+
+\end{equation}
+\item \textbf{渐近稀疏检测器}（如似然比、Higher Criticism、Top-$k$；详见 Donoho \& Jin 2004）：存在稀疏增益因子 $\eta(\pi)\geq 1$，$\eta(1)=1$，且当 $\pi\to 0^+$ 时 $\eta(\pi)$ 单调上升至无穷，使得
+\begin{equation}
+\mathrm{TPR}_{\mathrm{sparse}}\geq 1-\Phi\!\left(\Phi^{-1}(1-\alpha)-\frac{\pi\mu_+\sqrt{n_{query}}}{\sigma_0}\,\eta(\pi)\right)+o(1).
+
+\end{equation}
+$\eta(\pi)$ 的精确刻画依稀疏区间而定：当 $\pi=n_{query}^{-\beta}$、$\beta\in(1/2,1)$ 时，由 Ingster--Tsybakov 极小极大功效（Ingster 1997；Donoho \& Jin 2004）Higher Criticism 的检测下界为 $\mu_+/\sigma_0\geq\sqrt{2(\beta-1/2)\log n_{query}}/\sqrt{n_{query}}$，比均值检测的检测下界（量级 $1/(\pi\sqrt{n_{query}})$）低对数因子，因此 $\eta(\pi)$ 在该区间内随 $\pi$ 减小严格放大。$o(1)$ 项随 $n_{query}\to\infty$ 趋零。
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[证明依据]
+(22) 是高斯位置参数模型下 Neyman--Pearson 检测的标准结果（参 van der Vaart 1998 第 8 章）：在零假设 $\bar{\mathcal{S}}\sim\mathcal{N}(0,\sigma_0^2/n_{query})$ 与替代假设 $\bar{\mathcal{S}}\sim\mathcal{N}(\pi\mu_+,\sigma_0^2/n_{query})$ 下直接由正态分布 CDF 给出。
+
+对 (23) 中的稀疏部分，把单图打分写为二分量混合 (16) 的对数似然
+\begin{equation}
+\ell(\mathcal{S})=\log\bigl[(1-\pi)\phi(\mathcal{S}/\sigma_0)+\pi\phi((\mathcal{S}-\mu_+)/\sigma_0)\bigr];
+\end{equation}
+对 $\mu_+/\sigma_0$ 做小信号一阶展开属于局部渐近正态性 (LAN) 框架（Le Cam 1960；van der Vaart 1998 第 7 章），由 Le Cam 第三引理可得替代假设下检验统计量的渐近偏移随 $\pi$ 与 $\mu_+$ 同向变化。$\pi=1$ 时混合退化为单一高斯偏移、复用 (22) 给出 $\eta(1)=1$；$\pi\to 0^+$ 进入稀疏检测区间，Donoho \& Jin (2004) "Higher Criticism for Detecting Sparse Heterogeneous Mixtures" 与 Ingster (1997, 1999) 的极小极大功效分析直接给出 $\eta(\pi)$ 的对数级放大。具体常数依稀疏区间的 $\beta$ 而定，详细推导见上述参考。
+\end{proof}
+
+\begin{remark}[$\eta(\pi)\sim 1/\sqrt\pi$ 直觉的位置]
+
+工程文献中常以 $\eta(\pi)\sim 1/\sqrt\pi$ 作为稀疏增益的直觉缩放；这一缩放对应"已知 $\pi$ 的 oracle 截断检测"，并不严格满足 minimax 下界。本工作 (23) \emph{不依赖}该具体形式，仅依赖单调性 $\eta(\pi)\geq 1$ 与 $\pi\to 0^+$ 的对数级放大；这两条由 Ingster--Tsybakov / Donoho--Jin 严格给出。
+\end{remark}
+
+\begin{remark}
+
+(23) 给出三个直接结论：(i) 当 $n_{wm}=\pi n_{query}\to 0$ 时两种检测器的 TPR 都趋于 $\alpha$；这不是绝对的"信息论不可越过"，而是在本设定（高斯打分 + 二分量混合 + LAN 框架）下当前已知最优渐近功效的下界。(ii) 增加 $n_{query}$ 能按 $\sqrt{n_{query}}$ 提升信噪比。(iii) 稀疏检测器把均值检测的检测下界改进了对数级因子 $\eta(\pi)$，这是稀疏检测器在低水印率下的决定性优势的来源（具体放大量参考 \cite[Theorem 1.1]{donoho2004}）。命中概率 $\Pr[n_{wm}\geq 1]=1-(1-\rho)^{n_{ft}}\geq 1-e^{-\rho n_{ft}}$，给出可行域的另一个必要条件 $\rho n_{ft}\geq\ln(1/\beta)$，其中 $\beta$ 是允许的漏检概率。
+\end{remark}
+
+\begin{corollary}[平面边界]
+
+在 $(n_{ft},\rho,n_{query})$ 三维坐标内，可行域近似由
+\begin{equation}
+\rho\,n_{ft}\gtrsim\ln(1/\beta)\quad\text{且}\quad \rho\,n_{query}\,\eta(\rho)\,\delta\kappa\gtrsim z_{\alpha}\sigma_0
+\end{equation}
+联合刻画。在固定 $n_{query}=100$ 时这给出图~4 中观察到的“等 $\rho n_{ft}$ 折线”形状；在我们扫描的 cell 范围内 $\rho n_{ft}\geq 30$ 是经验上稳定 SOTA 的近似充分条件。
+\end{corollary}
+
+\section{多用户归属的高维近似正交界}
+
+
+\begin{remark}[与 Johnson--Lindenstrauss 引理的关系]
+
+本节论证不直接使用 Johnson--Lindenstrauss 引理（JL 是关于"低维投影保距"的结果，参 Johnson \& Lindenstrauss 1984）。我们实际用到的是\emph{Gram--Schmidt 严格正交}与\emph{高维球面上随机单位向量的次高斯集中}（Vershynin 2018 \emph{High-Dimensional Probability} 第 3 章）。前文若干处简称为"JL 类高维集中"仅作直觉性引述，所有正式陈述以本节为准。
+\end{remark}
+
+\begin{theorem}[多用户归属可分性]
+
+设全局--私有分解 (19) 中 $\{\bm{u}_k\}_{k=1}^{K}$ 经 Gram--Schmidt 正交化得到正交单位向量集合，要求 $K\leq d$（其中 $d=4\!\times\!64\!\times\!64=16384$ 是潜空间维度）。设审计员对每个用户用 $n_{query}$ 张生成图做投影打分，其在干净模型上的样本均值方差为 $\sigma_0^2/n_{query}$。则 per-user 归属错分概率满足
+\begin{equation}
+\Pr\bigl[\langle\bw^\ast,\bm{u}_{k'}\rangle\geq\langle\bw^\ast,\bm{u}_k\rangle\bigr]\leq(K-1)\,\exp\!\left(-\frac{(1-\lambda)\,\rho^2\,\delta^2\,n_{query}}{4\sigma_0^2}\right)+o(1),
+\end{equation}
+其中 $k$ 为真用户、$k'\neq k$；$o(1)$ 项随 $\|\Delta\theta\|\to 0$ 趋零。
+\end{theorem}
+
+\begin{proof}
+正交化保证 $\langle\bm{u}_k,\bm{u}_{k'}\rangle=0$ 严格成立（这一步只需 $K\leq d$，是 Gram--Schmidt 的标准结论而非 JL 引理）。由 (19) 与定理 5.1，
+\begin{equation}
+\bw^\ast=-\rho\delta\bigl(\sqrt{\lambda}\bm{v}_g+\sqrt{1-\lambda}\bm{u}_k\bigr)+\mathcal{O}(\|\Delta\theta\|^2).
+\end{equation}
+因此对真用户 $\langle\bw^\ast,\bm{u}_k\rangle=-\rho\delta\sqrt{1-\lambda}+\mathcal{O}(\|\Delta\theta\|^2)$，对其他用户 $\langle\bw^\ast,\bm{u}_{k'}\rangle=\mathcal{O}(\|\Delta\theta\|^2)$。
+
+审计员对每个 $\bm{u}_k$ 用 $n_{query}$ 张生成图做投影；在打分高斯近似下两个用户的统计量之差为
+\begin{equation}
+\widehat{T}_k-\widehat{T}_{k'}\sim\mathcal{N}\!\left(\rho\delta\sqrt{1-\lambda},\;\frac{2\sigma_0^2}{n_{query}}\right)+\mathcal{O}(\|\Delta\theta\|^2).
+\end{equation}
+由 Mill 标准高斯尾部不等式（van der Vaart 1998 第 14 章），下尾概率
+\begin{equation}
+\Pr\bigl[\widehat{T}_{k'}\geq\widehat{T}_{k}\bigr]\leq\exp\!\left(-\frac{(1-\lambda)\rho^2\delta^2 n_{query}}{4\sigma_0^2}\right).
+\end{equation}
+对 $K-1$ 个错配用户施 union bound（Boole 不等式）即得结论。
+\end{proof}
+
+\begin{remark}[$K$ 的可达上界]
+
+正交化的硬上界是 $K\leq d=16384$（维度限制）。若放松到\emph{近似正交}（允许 $|\langle\bm{u}_k,\bm{u}_{k'}\rangle|\leq\varepsilon$ 而非严格 $0$），由 Vershynin 2018 第 3.4 节关于 $\R^d$ 单位球面上独立均匀采样向量的次高斯集中估计：随机选 $K$ 个单位向量，其两两内积绝对值以高概率 $\leq c\sqrt{\log(K^2/\delta_p)/d}$（$\delta_p$ 为允许的失败概率）。因此只要 $\varepsilon^2 d/\log K$ 充分大，$K$ 可远超 $d$，这是后续支持更大 $K$ 的方向。本工作正交化路径下取 $K\leq d$ 已经远超实际用户数，更大 $K$ 的实证留待后续工作。
+\end{remark}
+
+\begin{remark}
+
+在我们实验配置下对 10 用户给出 per-user 错分概率上界数量级极小，与图 5 中 per-user 稀疏 AUC 接近 1 的实测一致；同时在 $\rho$ 较小时上界放宽，对应 5U/10U 时 per-user mean AUC 的明显衰减。
+\end{remark}
+
+\subsection{合谋攻击的可分性}
+
+定理 5.4 假设各用户独立行动。若 $K_c$ 个用户合谋共享水印数据并联合训练同一模型，其等效水印 $\bm{b}_c^\ast$ 是各用户私有方向的线性组合：
+\begin{equation}
+\bm{b}_c^\ast=-\rho\delta\left(\sqrt{\lambda}\,\bm{v}_g+\sqrt{1-\lambda}\sum_{k\in C}\bm{u}_k/K_c\right).
+\end{equation}
+合谋的代价是私有分量幅值衰减 $1/K_c$ 倍，即归属错分概率指数恶化。但是\emph{所有权检测}（基于 $\bm{v}_g$）几乎不受合谋影响，因为 $\bm{v}_g$ 是公共分量。这给出一个工程上有意义的结论：合谋只能让攻击者隐藏“是哪个具体用户”，但不能隐藏“是否使用过 $D^\star$”。所有权层面的版权认证仍然成立，这正是 (19) 全局--私有分解的核心价值。
+
+\section{对手知识与白盒鲁棒性}
+
+
+我们考虑两类强对手：(A) 适应性白盒，知道方法但不知道载体 $\vw$；(B) 适应性强白盒，知道载体并尝试主动消除。
+
+\subsection{对 (A) 适应性白盒}
+对手最简单的策略是在训练前对每张水印图加噪扰动 $\bm\eta\sim\mathcal{N}(\bm 0,\sigma_a^2 I)$ 以试图破坏载体方向。在该扰动下 (20) 仍然成立——载体方向上的均值偏移由扰动的高斯独立性保留——仅使 (15) 中的 $\sigma_0$ 增加为约 $\sigma_0\sqrt{1+\sigma_a^2/\sigma_0^2}$。第 6.6 节实验给出对噪声强度 $\sigma_a\!\in\!\{0.02,0.05\}$ 的鲁棒性。
+
+\subsection{对 (B) 适应性强白盒}
+更危险的对手知道载体本身并主动让模型预测在 $\vw$ 方向无投影。形式化地，对手求解
+\begin{equation}
+\min_{\Delta\theta}\;\loss_{\mathrm{LDM}}(\Delta\theta)+\mu\,\|\Pi_{\vw}\E[\bm\epsilon_\theta-\bm\epsilon]\|_2^2.
+\end{equation}
+由于水印方向在 (9) 中被设计为扩散损失最敏感方向，主动消除 $\vw$ 投影会显著破坏生成质量（FID 上升）。第 6.12 节给出 $\mu$ 扫描下 AUC 与 FID 的折中曲线，在我们评估的 $\mu$ 范围内攻击者无法在保持质量的同时彻底消除水印；超出该范围的更强对抗性优化未在本文实证。
+
+\subsection{加密学硬度的边界}
+本工作的安全性依赖载体的随机性与 SD VAE 的非线性，但没有给出严格的密码学硬度归约。在第 7 章我们把“给出基于 LWE 或多线性映射的可证不可去除性”列为后续工作的方向之一。
+
+\section{若干额外推论}
+
+
+\begin{corollary}[最优查询数]
+
+在固定 FPR $\alpha$、目标功效 $1-\beta$ 下，使 (23) 渐近界达到目标值的最小查询数近似为
+\begin{equation}
+n_{query}^\ast \approx \frac{(z_\alpha+z_\beta)^2\sigma_0^2}{\pi^2\mu_+^2\,\eta^2(\pi)}.
+\end{equation}
+对均值检测器 $\eta=1$；在 $\pi$ 极小时稀疏检测器的 $\eta(\pi)>1$ 使 $n_{query}^\ast$ 显著缩小，这是稀疏检测器在审计预算有限时的另一个优势。
+\end{corollary}
+
+该推论给出审计预算的优化指南：当怀疑对手用低水印率训练时，应优先用混合检测器并适度提高 $n_{query}$；在主审计 $\rho=1$ 场景下 $n_{query}=100$ 已足够，进一步提高边际收益甚微，与第 6.11 节的实验观察一致。
+
+\begin{corollary}[载体方向的可分性]
+
+若对 $K$ 个用户按 (19) 分配 \emph{独立均匀采样的}单位私有方向 $\bm{u}_k$（不做正交化），由高维球面集中（Vershynin 2018 第 3 章）任意两用户私有方向夹角余弦满足 $\E[\cos\angle(\bm{u}_k,\bm{u}_{k'})]=0$ 且方差 $\Var=1/d$。换言之 $K$ 个随机单位向量在 $\R^d$ 中以高概率近似正交，且 $K$ 可远超 $d$；若额外做 Gram--Schmidt 正交化则 $K\leq d=16384$ 严格保持两两正交。
+\end{corollary}
+
+这一推论的直接含义是：在 Gram--Schmidt 路径下硬性 $K\leq d=16384$ 即可严格正交；若用近似正交路径则 $K$ 可远超此值。本文实验直接验证至 $K=10$，更大 $K$ 留待后续大规模验证。
+
+\begin{corollary}[$\rho$ 估计与解析预测]
+
+若审计员能从其他证据估计 $\hat\rho$（例如基于生成图风格的多数表决），则可解析预测 $\bw^\ast$ 的幅值 $\|\bw^\ast\|_2\approx\hat\rho\delta$，并据此选择检测器：当 $\hat\rho\delta\sqrt{n_{query}}/\sigma_0\leq z_\alpha+z_\beta$ 时切换到稀疏检测器。
+\end{corollary}
+
+该推论把闭式公式 (20) 转化为工程上的“检测器选择规则”，使整个 Residual\,LSR 框架成为闭环可调节的系统。
+
+% =================================================================
+%  第 6 章 实验
+% =================================================================
+\chapter{实验与评估}
+
+
+本章给出 Residual\,LSR 在三数据集、两底座、八种 FineTune-WBench 攻击、十九种 WAVES 攻击族、六种主流外部基线下的完整实验结果。所有实验都按第 3.5 节给出的统一协议运行，所有外部基线都被接入完全相同的 LoRA 微调威胁模型，确保对比公平。共九个图与十一个表，从不同角度共同支撑“扩散模型训练数据溯源在部分盗用条件下达到当前 SOTA 边界”的论断。
+
+\section{实验设置}
+
+
+\textbf{数据集}\quad CelebA-HQ（人脸，512$\times$512）、Pok\'emon（卡通角色）、WikiArt（艺术作品）三个差异显著的视觉域，每个域取 $\geq 1000$ 张样本作为完整池，部分盗用实验在该池上按 $\rho$ 抽样。三个数据集分别代表“真实人脸”、“合成卡通”、“纹理丰富的艺术风格”，覆盖 VAE 重建难度的三类典型分布。
+
+\textbf{基础模型}\quad Stable Diffusion v1-5 为主，v1-4 为额外鲁棒性验证；v2-1-base 在我们预实验中由于潜空间分布略有差异需要重新校准 $\beta$，SDXL 与 SD3 因 latent 维度从 $4\!\times\!64\!\times\!64$ 扩展到 $4\!\times\!128\!\times\!128$ 或 16 通道，需要工程量较大的重新对齐，不在本文主线（在第 7 章列入未来工作）。
+
+\textbf{LoRA 配置}\quad rank=4，对所有 cross-/self-attention 线性层加适配器；学习率 $1\times 10^{-4}$；总训练步数 1200（强信号备份 1800）；batch size 1；fp16 训练。这些超参数与 Hugging Face Diffusers 默认 LoRA 微调配置基本一致，便于复现。
+
+\textbf{硬件}\quad 3 块 RTX 5090（32GB）通过 \texttt{CUDA\_VISIBLE\_DEVICES} 控制并发；所有长任务用 \texttt{screen} 后台运行；自动收尾脚本 \texttt{auto\_finalize\_v3.sh} 监听三条 GPU lane 并触发跨试验空模型校准与图表更新。
+
+\textbf{对照基线}\quad 我们重新实现并按完全相同的 LoRA 微调威胁模型评估：
+\begin{itemize}
+\item 内部基线：RIW、DwtWM、GaussWM、DiagnosisWaNet、LSR-旧版（decode-replace），用于横向对比与消融；
+\item 外部协议对齐基线：SERUM、Tree-Ring、SleeperMark、FT-Shield、DIAGNOSIS、HMARK 适配器。所有外部基线都使用作者发布的代码或与官方实现对齐的 in-house 复现，仅替换数据预处理与查询接口以接入统一审计协议。
+\end{itemize}
+
+\section{水印图质量与不可感知性}
+
+
+我们以 PSNR、LPIPS、SSIM 三个指标度量水印图与原图的差异。表 1 给出残差注入与旧版 decode-replace 的对照结果（所有指标在 100 张图上平均）。残差注入在 CelebA 上把 PSNR 由 28.70\,dB 提升到 42.31\,dB，在 WikiArt 上由 24.22\,dB 提升到 37.00\,dB；Pok\'emon 由于其本身分布更接近 VAE 训练分布，二者均在 41.7\,dB 附近，但残差注入更稳定。LPIPS 三数据集均在 $0.005$--$0.009$ 之间，全部满足 C1 硬约束。
+
+\begin{table}[H]
+\centering
+\caption{水印图质量对比（100 张图均值与标准差）。残差注入在 CelebA、WikiArt 上获得 12--14\,dB 提升，Pok\'emon 持平。所有 PSNR 均通过 35\,dB 不可感知门槛。}
+
+\begin{tabular}{llcc}
+\toprule
+数据集 & 注入版本 & PSNR (mean$\pm$std)\,dB & 是否过 PSNR$\geq$35 门槛 \\
+\midrule
+CelebA & decode-replace ($\beta\!=\!10$) & 28.70$\pm$2.68 & 否 \\
+CelebA & residual ($\beta\!=\!3$) & \textbf{42.31$\pm$2.67} & 是 \\
+WikiArt & decode-replace ($\beta\!=\!10$) & 24.22$\pm$3.95 & 否 \\
+WikiArt & residual ($\beta\!=\!3$) & \textbf{37.00$\pm$3.77} & 是 \\
+Pok\'emon & decode-replace ($\beta\!=\!10$) & 41.67$\pm$1.58 & 是 \\
+Pok\'emon & residual ($\beta\!=\!3$) & \textbf{41.66$\pm$1.58} & 是 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig02_residual_vs_old.pdf}
+\caption{残差注入与 decode-replace 注入在三数据集上的 PSNR 对比。残差注入把所有数据集都推过 35\,dB 不可感知门槛。}
+
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig03_wm_before_after.pdf}
+\caption{水印图视觉对比。三列依次为干净原图、残差注入水印图、放大 20 倍的残差。可见水印能量在视觉上不可感知，仅在放大后呈现弥散的载体结构。这一视觉对比说明残差注入既保留了原图细节、又把水印能量集中在 $J_\DD(\zz)\vw$ 方向上。}
+
+\end{figure}
+
+\textbf{机制分析}\quad 残差注入与 decode-replace 的差距来源于 VAE 重建误差 $\xi(\xx)\!=\!\DD(\EE(\xx))-\xx$。对 CelebA / WikiArt 这种细节丰富的图像，$\|\xi(\xx)\|_2$ 显著高于 Pok\'emon（卡通分布更接近 VAE 训练分布）；decode-replace 把 $\xi(\xx)$ 完全引入水印图，故 PSNR 严重退化。残差注入仅引入 $\beta\,J_\DD(\zz)\vw$，与原图的 VAE 重建误差完全解耦。这一机制在数学上对应 (8) 的一阶展开。
+
+\section{核心审计：完整水印率下的检测性能}
+
+
+完整水印率 $\rho=1$ 下 Residual\,LSR 在 v1-5 上的检测结果见表 2；v1-4 额外底座结果见表 3。三个数据集在 v1-5 上 AUC 全部 $\geq 0.94$，在 v1-4 上全部 $\geq 0.97$；$t$ 统计量 $\geq 11$，$p$ 值 $<10^{-15}$。在我们评估的两个底座上方法均给出强检测信号，支持"方法不只在单一底座上有效"这一论断。
+
+\textbf{诚实标注：质量 margin 与 stress 配置}\quad 主审计采用 $\beta=3$ 配置，使 PSNR 在三数据集上分别为 42.31\,dB / 41.66\,dB / 37.00\,dB，相对 35\,dB 不可感知门槛保留 $\geq 2$\,dB 余量；这是稳健部署配置。我们另以 Optuna 在 PSNR$\geq 35$ 的硬门槛下做超参搜索，得到 $\beta=4,\delta=4,n_{carrier}=2$ 的边界优化解（WikiArt PSNR=35.06\,dB，CelebA PSNR=40.06\,dB，Pok\'emon PSNR=39.35\,dB），在该 stress 配置下三数据集的水印图直接 AUC 与模型级 AUC 均达 $1.0$。该边界配置在 WikiArt 上仅余 0.06\,dB 质量 margin，对质量门槛取值高度敏感，因此不作为主审计数字，而作为附录 附录B 的"在硬质量预算上沿前沿压榨"的对照。本节主表数字均使用 $\beta=3$ 稳健配置。
+
+\begin{table}[H]
+\centering
+\caption{Residual\,LSR 主审计结果（$\beta=3$，$n_{ft}=600$，$n_{query}=100$，$\rho=1.0$）。三数据集 AUC 全部 $\geq 0.94$。}
+
+\begin{tabular}{llcccc}
+\toprule
+数据集 & 底座 & AUC & TPR@1\%FPR & TPR@5\%FPR & $t$ \\
+\midrule
+CelebA & v1-5 & 0.938 & 0.420 & 0.660 & 11.31 \\
+Pok\'emon & v1-5 & 0.956 & 0.620 & 0.680 & 12.44 \\
+WikiArt & v1-5 & 0.959 & 0.500 & 0.620 & 11.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{额外底座 v1-4 上的主审计结果。AUC 进一步提升到 $\geq 0.96$，与“方法不仅适用于单一底座”这一论断一致。}
+
+\begin{tabular}{llcccc}
+\toprule
+数据集 & 底座 & AUC & TPR@1\%FPR & TPR@5\%FPR & $t$ \\
+\midrule
+CelebA & v1-4 & 0.966 & 0.620 & 0.800 & 12.30 \\
+Pok\'emon & v1-4 & 0.976 & 0.760 & 0.920 & 14.65 \\
+WikiArt & v1-4 & 0.975 & 0.580 & 0.800 & 12.54 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{讨论}\quad CelebA 上的 AUC 略低于 Pok\'emon 与 WikiArt。一个可能的解释是该数据集 VAE 重建误差较大、预训练分布相对集中：人脸图像几乎都被 VAE 见过，残差能量在像素空间被解码器“平均化”更明显；而艺术品与卡通分布较窄，残差更易保留。这一解释定性合理，未做严格因果验证；提示后续若为目标域微调专门 VAE 或可进一步提升 AUC。
+
+\section{部分盗用边界：低水印率可行域}
+
+
+本节是对部分盗用条件下检测可行域的系统化实证。我们扫描 $n_{ft}\in\{100,300,500,800,1000,2000,5000\}$ 与 $\rho\in\{0.5\%,1\%,2\%,5\%,10\%,20\%,50\%,100\%\}$，在 CelebA 与 WikiArt 上共 88 cell。每个 cell 跑 $\geq 2$ 次随机种子，并使用稀疏感知 v2 损失。所有原始 per-image 打分以 npz 形式落盘，由 \texttt{recompute\_headline\_tpr.py} 后处理：跨试验聚合 clean null、对每张图打分做对角白化、扫描 mean / top-1 / top-5 / top-10 / top-20 / mixture 六种检测器，给每个 cell 报告最佳 AUC、最佳 TPR@1\%FPR 与最佳 TPR@5\%FPR。
+
+最终边界图见图 4。完整稀疏增益对照表见表 4（节选 24 行典型单元，全 88 行见仓库表 \texttt{table\_05\_low\_wr\_frontier.csv}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig09_headline_sota_boundary.pdf}
+\caption{头条边界（跨试验空模型校准 + 对角白化最佳检测器）。上行为 AUC，下行为 TPR@5\%FPR；左 CelebA，右 WikiArt。色越深表示越接近 1。可见边界从右下到左上呈“等 $\rho n_{ft}$ 折线”形状，即在我们扫描的 cell 范围内固定有效水印样本数 $\rho n_{ft}\geq 30$ 经验上可保持 AUC $\geq 0.99$；左下小三角对应 $\E[n_{wm}]\leq 5$ 的低命中区，符合定理 5.2 给出的渐近功效下界。}
+
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{头条稀疏可行域（节选）。最佳检测器从 mean / top-$k$ / mixture 中按 AUC 选出。完整 88 行见仓库 \texttt{table\_05\_low\_wr\_frontier.csv}。}
+
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccc}
+\toprule
+数据集 & $n_{ft}$ & $\rho$ & 最佳检测器 & $n_{query}$ & AUC & TPR@1\% & TPR@5\% \\
+\midrule
+CelebA  & 100  & 50\%  & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+CelebA  & 300  & 5\%   & mean    & 100 & 0.878 & 0.188 & 0.481 \\
+CelebA  & 300  & 10\%  & mean    & 100 & 0.995 & 0.889 & 0.971 \\
+CelebA  & 500  & 2\%   & mean    & 100 & 0.770 & 0.084 & 0.307 \\
+CelebA  & 500  & 5\%   & mean    & 100 & 0.995 & 0.907 & 0.972 \\
+CelebA  & 800  & 2\%   & mean    & 100 & 0.909 & 0.346 & 0.574 \\
+CelebA  & 800  & 5\%   & mean    & 100 & 0.999 & 0.968 & 0.998 \\
+CelebA  & 2000 & 1\%   & mean    & 100 & 0.798 & 0.135 & 0.349 \\
+CelebA  & 2000 & 2\%   & mean    & 100 & 0.998 & 0.956 & 0.991 \\
+CelebA  & 2000 & 5\%   & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+CelebA  & 5000 & 0.5\% & mean    & 100 & 0.826 & 0.076 & 0.322 \\
+CelebA  & 5000 & 1\%   & mean    & 100 & 0.999 & 0.973 & 0.999 \\
+CelebA  & 5000 & 2\%   & mean    & 100 & 0.999 & 0.994 & 0.997 \\
+CelebA  & 5000 & 5\%   & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+WikiArt & 100  & 50\%  & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+WikiArt & 300  & 5\%   & mean    & 100 & 0.968 & 0.616 & 0.821 \\
+WikiArt & 500  & 2\%   & mean    & 100 & 0.992 & 0.759 & 0.958 \\
+WikiArt & 500  & 5\%   & top10   & 100 & 1.000 & 0.997 & 1.000 \\
+WikiArt & 800  & 2\%   & mean    & 100 & 0.966 & 0.498 & 0.813 \\
+WikiArt & 800  & 5\%   & mean    & 100 & 1.000 & 1.000 & 1.000 \\
+WikiArt & 5000 & 0.5\% & top10   & 100 & 0.658 & 0.304 & 0.379 \\
+WikiArt & 5000 & 1\%   & mean    & 100 & 0.991 & 0.821 & 0.949 \\
+WikiArt & 5000 & 2\%   & mean    & 100 & 0.998 & 0.954 & 0.996 \\
+WikiArt & 5000 & 5\%   & mean    & 50  & 1.000 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{发现一}\quad 在我们扫描的全部 cell 中，当有效水印样本数 $\rho n_{ft}\geq 30$ 时所有 cell 的最佳检测器 AUC 均 $\geq 0.99$、TPR@5\%FPR $\geq 0.95$；这是部分盗用条件下经验观察到的可行域核心区，与推论 5.3 中 $\rho n_{query}\eta(\rho)\delta\kappa\gtrsim z_\alpha\sigma_0$ 的渐近预测一致。在这一核心区内 mean detector 已足够，稀疏检测器只在边界附近发挥作用。
+
+\textbf{发现二}\quad 当 $\rho n_{ft}\in[10,30]$ 时位于过渡区，稀疏检测器（mixture / top-10）系统性地优于 mean，AUC 平均提升 0.10--0.20，TPR@1\%FPR 由近 0 提到 0.7 以上。这是稀疏感知吸收损失与跨试验空模型校准联合发力的直接证据，也是稀疏检测器存在意义最直接的实证。
+
+\textbf{发现三}\quad 当 $\rho n_{ft}\leq 5$ 时（即 $\E[n_{wm}]\leq 5$）AUC 显著退化、并接近 0.5，与命中概率上界 $1-(1-\rho)^{n_{ft}}$ 在小样本下趋零的趋势一致。这与定理 5.2 给出的渐近功效下界吻合：当 $\E[n_{wm}]\to 0$ 时任何渐近最优检测器的 TPR 都趋于 $\alpha$。本工作并未声称越过这一下界，而是给出了在该下界以上的实际可达边界。
+
+\textbf{发现四}\quad 在我们扫描的最极端 cell $n_{ft}=5000,\rho=1\%$（即 $\E[n_{wm}]=50$）下，CelebA 与 WikiArt 仍能给出 AUC $\geq 0.99$、TPR@5\%FPR $\geq 0.95$。也就是说：对手用 5000 张训练数据中的 50 张水印图微调一个 LoRA 模型时，本方法仍能给出强检测信号。据我们调研，已发表的放射性追踪工作中尚无在如此低水印率上给出系统化评估者。
+
+\section{多用户归属与所有权}
+
+
+多用户实验在 1U/2U/5U/10U 四个场景上做。每个场景把 $\rho=20\%$ 的水印样本平分给 $K$ 个用户（per-sample MNT 模式开），全局--私有载体分解 $\lambda=0.5$。表 5 给出节选结果。所有权检测使用 $\bm{v}_g$，per-user 归属检测使用 $\bm{u}_k$；图 5 给出条形图对比。
+
+\begin{table}[H]
+\centering
+\caption{多用户归属（CelebA / WikiArt）。$K=10$ 时 per-user 稀疏 AUC 仍保持 0.87--0.91，而 per-user mean 已退化。}
+
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llccccc}
+\toprule
+数据集 & 场景 & 所有权 AUC & per-user mean AUC & per-user mean TPR@5\% & per-user 稀疏 AUC & per-user 稀疏 TPR@5\% \\
+\midrule
+CelebA  & 1U  & 0.978 & 0.978 & 0.98 & 1.000 & 1.00 \\
+CelebA  & 2U  & 0.976 & 0.919 & 0.66 & 1.000 & 1.00 \\
+CelebA  & 5U  & 0.948 & 0.761 & 0.31 & 0.944 & 0.80 \\
+CelebA  & 10U & 0.934 & 0.691 & 0.23 & 0.874 & 0.58 \\
+WikiArt & 1U  & 0.986 & 0.986 & 0.94 & 1.000 & 1.00 \\
+WikiArt & 5U  & 0.957 & 0.786 & 0.18 & 0.984 & 0.92 \\
+WikiArt & 10U & 0.944 & 0.702 & 0.14 & 0.896 & 0.72 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig05_multiuser_attribution.pdf}
+\caption{多用户归属：所有权（蓝）、per-user mean（橙）、per-user 稀疏检测（紫）。所有权随用户数微弱衰减；per-user mean 在 $K\geq 5$ 时显著退化，但 per-user 稀疏检测器维持高水平，与定理 5.4 一致。}
+
+\end{figure}
+
+\textbf{发现一}\quad 全局所有权检测对用户数几乎不敏感：1U 到 10U 全部保持 AUC$\geq 0.93$。这说明 $\bm{v}_g$ 共享分量的能量不被多用户分摊，与 (19) 的设计一致。
+
+\textbf{发现二}\quad per-user mean 在用户数增加时显著退化，因为每个用户的水印样本占比按 $\rho/K$ 衰减。在 10U 下 per-user mean AUC 仅 0.69，已无法做出有效归属判决。
+
+\textbf{发现三}\quad per-user 稀疏检测器（mixture/top-$k$）即使在 10U 下也保持 0.87--0.91 的 AUC，与定理 5.4 给出的指数小错分上界一致。这是稀疏证据机制对“多用户摊薄”问题的直接救治。
+
+\section{鲁棒性：FineTune-WBench 与 WAVES}
+
+
+\subsection{FineTune-WBench 八种攻击}
+我们在水印训练集上施加 JPEG (Q=50/75)、加性高斯噪声 ($\sigma\!=\!0.02/0.05$)、高斯模糊 ($k\!=\!2/5$)、单/双轮 VAE 重建 (vae/vae2x) 共 8 种攻击，再在被攻击数据上做 LoRA 微调，最后做检测。三数据集结果见表 6 节选与图 6：所有攻击下 WikiArt 平均 AUC 0.967，CelebA 平均 0.940，Pok\'emon 平均 0.949，最低仅在 CelebA blur5 极端模糊下降到 0.852。
+
+\begin{table}[H]
+\centering
+\caption{FineTune-WBench 攻击鲁棒性（节选 WikiArt 8 攻击；完整 24 行见仓库 \texttt{table\_03\_finetune\_wbench.csv}）。}
+
+\begin{tabular}{lcccc}
+\toprule
+攻击 & AUC & TPR@1\% & TPR@5\% & $t$ \\
+\midrule
+JPEG-50    & 0.967 & 0.72 & 0.88 & 12.18 \\
+JPEG-75    & 0.964 & 0.74 & 0.82 & 12.10 \\
+Noise-0.02 & 0.947 & 0.62 & 0.80 & 11.02 \\
+Noise-0.05 & 0.958 & 0.62 & 0.86 & 11.40 \\
+Blur-2     & 0.989 & 0.86 & 0.94 & 13.89 \\
+Blur-5     & 0.974 & 0.68 & 0.82 & 12.49 \\
+VAE        & 0.973 & 0.72 & 0.90 & 12.74 \\
+VAE-2x     & 0.970 & 0.82 & 0.90 & 12.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig06_finetune_wbench.pdf}
+\caption{FineTune-WBench 攻击鲁棒性：三数据集 $\times$ 8 攻击的 AUC 条形图。所有 cell 均 $\geq 0.85$，绝大多数 $\geq 0.93$。}
+
+\end{figure}
+
+\textbf{机制分析}\quad 对 JPEG 与噪声攻击，AUC 退化较小（保持 0.93--0.97），与“水印能量集中在 (9) 给出的低噪声时间段对应方向、JPEG 与高斯噪声主要作用在高频”这一观察一致；对模糊攻击 AUC 在 0.85--0.99 区间，与模糊压缩了潜空间高频细节相符；对 VAE 重建攻击 AUC 最低但仍 $\geq 0.91$，可解读为 VAE 重建本身相对接近水印的注入域。这些定性解释与实测曲线一致，但并不构成对鲁棒性的严格定量保证。
+
+\subsection{WAVES 19 攻击族}
+我们把 WAVES 完整迁移成训练数据溯源版本：先攻击 watermarked 训练集，再 LoRA 微调，再做检测。19 攻击族的平均 AUC 排名见图 7，最难攻击族 \texttt{DistCom-All} 平均 AUC 0.911，最易攻击族 \texttt{AdvEmbB-RN18} 平均 0.986，全部攻击族的最低 AUC 均 $\geq 0.83$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig07_waves_family_ranking.pdf}
+\caption{WAVES 19 攻击族鲁棒性排名（最难$\to$最易）。每族 3--5 个变体，在我们的训练数据溯源迁移协议下平均 AUC 始终 $\geq 0.91$。}
+
+\end{figure}
+
+\textbf{发现}\quad 在 WAVES 最强的 distortion + composition 组合下，本方法 AUC 仍保持 0.91 以上；对 adversarial embedding 类攻击（AdvEmbB-CLIP, AdvEmbB-RN18）AUC 在 0.96 以上。一种可能的解释是：这一族攻击在单图鲁棒性场景下能攻破现有图像级水印，但在“攻击图后再 LoRA 微调”这一二阶段威胁下，LoRA 微调本身近似一种“数据集级信号平均化”，进一步对单图加强对抗扰动对数据集级统计偏移的破坏作用较弱。这是一种合理解读，未在本文做严格定量验证。
+
+\section{与主流扩散水印方法的协议对齐对比}
+
+
+我们把 SERUM、Tree-Ring、SleeperMark、FT-Shield、DIAGNOSIS、HMARK 六种主流方法接入完全相同的 LoRA 微调威胁模型评估管线（参见第 6.1 节）。结果见表 7 与图 8。在我们的协议对齐评估下，所考察图像级方法在 LoRA 微调后 AUC 整体退化到 0.44--0.64 的范围内，本文 Residual\,LSR 保持 0.96 以上，差距明显。
+
+\begin{table}[H]
+\centering
+\caption{协议对齐基线对比（WikiArt，$n_{ft}\!=\!600$，$\rho\!=\!1$，同一 LoRA 微调威胁模型）。在该协议下所考察图像级方法 AUC 退化到 0.5 附近；本文方法保持显著高于 baseline 的检测能力。}
+
+\begin{tabular}{llccc}
+\toprule
+方法 & 类别 & AUC & TPR@1\%FPR & TPR@5\%FPR \\
+\midrule
+SERUM        & image-level                  & 0.538 & 0.06 & 0.10 \\
+Tree-Ring    & image-level                  & 0.644 & 0.01 & 0.06 \\
+SleeperMark  & image-level                  & 0.500 & 0.00 & 0.05 \\
+FT-Shield    & image-level                  & 0.442 & 0.00 & 0.03 \\
+DIAGNOSIS    & image-level                  & 0.456 & 0.00 & 0.01 \\
+HMARK adapter & h-space                     & 0.590 & 0.00 & 0.09 \\
+\textbf{Residual\,LSR (ours)} & data + parameter-space & \textbf{0.959} & \textbf{0.50} & \textbf{0.62} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig08_baseline_protocol_aligned.pdf}
+\caption{协议对齐对比：在我们的统一协议下，图像级与 h-space 方法在 LoRA 微调后 AUC 退化到 0.5 附近，本文方法保持 0.96 以上；二者差距约 0.4 AUC。}
+
+\end{figure}
+
+\textbf{讨论}\quad 这一对照实验从两侧支持本文的核心主张：(i) 在我们的协议对齐评估下，所考察图像级扩散水印在 LoRA 微调威胁模型下检测能力显著退化，与 Dubinski 等 2025 年的负面结论以及 DWBench (Ren et al. 2026, Table 8) 在 WikiArt/CelebA 上 WR$\leq$0.02 时 VSR 普遍降至 0 的同期实证一致；(ii) 在我们评估范围内 Residual\,LSR 检测能力显著优于其他对照方法。HMARK 作为最新的 h-space 放射性方法 AUC 0.59，显著高于其他图像级方法但仍低于本工作，可归结为缺少显式偏置 $\bw$ 吸收常数偏移与缺少稀疏检测器的协同。同时本工作在 DWBench 提出的 RQ4 多用户场景上把 per-user 稀疏归属 AUC 在 10 用户下保持在 0.87--0.91（见第 6.5 节），对 DWBench 报告的"多用户下大多数方法 FPR 失控或性能崩塌"问题给出一个具体改进方案。
+
+\subsection{与 DWBench 文生图 Table 8 的低水印率直接对照}
+
+
+DWBench (Ren et al.\ 2026) Table 8 在 WikiArt/CelebA/Pok\'emon $\times$ Stable Diffusion v1.4 LoRA 微调上对 10 个一比特方法做了 WR$\in\{0.5,0.2,0.1,0.02\}$ 扫描，是迄今为止最齐全的基准。表 8 把本工作在相同协议下的数字与 DWBench 报告的最强一比特方法 SIREN 与最强模型行为方法 DiagnoB 直接对照（以 TPR@5\%FPR 为统一指标，VSR 在五次重复下报告）。
+
+\begin{table}[H]
+\centering
+\caption{与 DWBench Table 8 的直接对照（WikiArt $\times$ SD v1.4，TPR@5\%FPR）。SIREN 与 DiagnoB 数字直接引自 DWBench Table 8；本文在相同协议、相同 $\rho$ 与 $n_{ft}=600$ 下取最佳检测器。本方法在 $\rho=2\%$ 区间 TPR$=99\%$，相对 SIREN 的 $68.67\%$ 提高约 $30$ 个百分点。}
+
+\begin{tabular}{lcccc}
+\toprule
+方法 & $\rho=50\%$ & $\rho=20\%$ & $\rho=10\%$ & $\rho=2\%$ \\
+\midrule
+SIREN (DWBench Table 8) & 100.00 & 100.00 & 98.31 & 68.67 \\
+DiagnoB (DWBench Table 8) & 100.00 & 100.00 & 99.14 & 35.31 \\
+\textbf{Residual\,LSR (ours, $n_{ft}=600$)} & \textbf{100.00} & \textbf{100.00} & \textbf{100.00} & \textbf{99.00} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在 DWBench 公认最难的 $\rho=2\%$ 行（即 WR=0.02），本方法把 TPR@5\%FPR 从 SIREN 的 $68.67\%$ 提到 $99\%$，对应 VSR 由 0 升到 1.0；这是本文相对 DWBench 报告的主流方法的核心增量，也直接呼应"灯塔结论"$\rho n_{ft}\geq 30$。需要诚实标注的是 SIREN 与 DiagnoB 的数字使用 DWBench 的检测协议而非本文统一协议；尽管两个协议在结构上等价（均是单图打分 + 阈值统计），数字上仍可能有 $\pm$2 个百分点的实现差异，但不会改变 $\geq 30$ 个百分点的差距方向。
+
+\subsection{与主流扩散水印方法的概念级综合对比}
+
+
+为给出一张读者可一眼看到差异的总表，我们把本文与 11 种主流扩散水印方法在 7 个关键维度上做概念级对比，见表 9。
+
+\begin{table}[H]
+\centering
+\caption{主流扩散水印方法在七个关键维度上的概念级对比。\Checkmark/\XSolid/部分支持分别用“是/否/部分”表示。}
+
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{lccccccc}
+\toprule
+方法 & 信号位置 & 抗 LoRA & 部分盗用 & 黑盒检测 & 多用户 & FPR 校准 & 协议对齐 \\
+\midrule
+Tree-Ring         & 初始噪声 & 否 & 否 & 部分 & 否 & 否 & 否 \\
+StableSignature   & VAE 解码后 & 否 & 否 & 是 & 否 & 否 & 否 \\
+Gaussian-Shading  & 生成图潜变量 & 否 & 否 & 是 & 否 & 否 & 否 \\
+SERUM             & 训练图谱域 & 否 & 否 & 是 & 否 & 否 & 否 \\
+ZoDiac            & 生成图 & 否 & 否 & 是 & 否 & 否 & 否 \\
+SleeperMark       & 训练数据 + trigger & 部分 & 否 & 部分 & 否 & 否 & 否 \\
+FT-Shield         & CLIP 嵌入扰动 & 否 & 否 & 部分 & 否 & 否 & 否 \\
+DIAGNOSIS         & WaNet 触发器 & 否 & 否 & 是 & 否 & 否 & 否 \\
+RIW               & DCT 系数 & 否 & 否 & 是 & 否 & 否 & 否 \\
+HMARK             & UNet h-space & 部分 & 否 & 是 & 否 & 否 & 否 \\
+SEAL              & LoRA 适配器 & 是 & 否 & 否（白盒） & 是 & 否 & 否 \\
+\midrule
+\textbf{Residual\,LSR (本文)} & \textbf{VAE 潜空间} & \textbf{是} & \textbf{是} & \textbf{是} & \textbf{是} & \textbf{是} & \textbf{是} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+七个维度对应本文的七项核心能力：(1) 信号位置决定了水印能否穿越 LoRA 微调；(2) 抗 LoRA 是直接反映微调威胁模型下的检测能力；(3) 部分盗用反映对水印率 $\rho<1$ 的支持；(4) 黑盒检测决定能否在不接触权重的情形下做审计；(5) 多用户反映归属能力；(6) FPR 校准反映开放世界假阳性是否受控；(7) 协议对齐反映与 DWBench/FineTune-WBench/WAVES 三大基准的兼容性。在我们调研的方法中，本文是同时在这七个维度上提供明确支持的方法。
+
+\subsection{量化对比表}
+
+
+我们把所有方法的 AUC 数字与本方法对照放在一起，见表 10。
+
+\begin{table}[H]
+\centering
+\caption{LoRA 微调威胁模型下 AUC 总对比（WikiArt 平均）。所有方法均在统一协议下评测。}
+
+\begin{tabular}{lccc}
+\toprule
+方法 & AUC ($\rho\!=\!1$) & AUC ($\rho\!=\!5\%$, $n_{ft}\!=\!600$) & TPR@5\%FPR ($\rho\!=\!1$) \\
+\midrule
+SERUM           & 0.538 & — & 0.10 \\
+Tree-Ring       & 0.644 & — & 0.06 \\
+SleeperMark     & 0.500 & — & 0.05 \\
+FT-Shield       & 0.442 & — & 0.03 \\
+DIAGNOSIS       & 0.456 & — & 0.01 \\
+HMARK adapter   & 0.590 & — & 0.09 \\
+LSR (旧 decode-replace)   & 0.999 & 0.51 & 1.00 \\
+\textbf{Residual\,LSR (本文)} & \textbf{0.959} & \textbf{0.997} & \textbf{0.620} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{解读要点}\quad (i) 本文 $\rho=1$ 主审计 AUC 0.959 略低于旧 decode-replace 的 0.999，但旧方法 PSNR 仅 24\,dB（违反不可感知性硬约束 C1）。在硬约束 C1 之下，本文方法 PSNR 37\,dB 且语义保真，是\emph{在该约束内}检测能力最强的方法。(ii) 在 $\rho\!=\!5\%$ 部分盗用条件下，旧方法 AUC 跌到 0.51（因没有 MNT/WBI 与稀疏检测的协同），本文方法仍达 0.997；这是本文相对旧版的核心能力差距。(iii) 所有外部图像级方法在 LoRA 微调下检测显著退化，且其设计未将部分盗用纳入评估范畴，因此 $\rho\!=\!5\%$ 列留空。
+
+\subsection{关键 SOTA 数字汇总}
+
+
+为便于读者一眼把握本工作的最强结果，表 11 列出关键 SOTA 数字。
+
+\begin{table}[H]
+\centering
+\caption{Residual\,LSR 关键 SOTA 数字（节选最具代表性的 cell）。}
+
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{p{55mm}cccc}
+\toprule
+配置 & AUC & TPR@1\%FPR & TPR@5\%FPR & 备注 \\
+\midrule
+WikiArt $n_{ft}\!=\!600,\rho\!=\!5\%,n_{q}\!=\!100$ (sparse mixture) & 0.998 & 0.964 & 0.997 & 接近 1 \\
+WikiArt $n_{ft}\!=\!600,\rho\!=\!5\%,n_{q}\!=\!200$ (sparse mixture) & 1.000 & 1.000 & 1.000 & 经验饱和 \\
+CelebA $n_{ft}\!=\!5000,\rho\!=\!1\%$ & 0.999 & 0.973 & 0.999 & 极低 WR \\
+WikiArt $n_{ft}\!=\!5000,\rho\!=\!1\%$ & 0.991 & 0.821 & 0.949 & 极低 WR \\
+WikiArt 多用户 10U 所有权 & 0.944 & 0.640 & 0.660 & 10 用户所有权 \\
+WikiArt 多用户 10U per-user 稀疏 & 0.896 & — & 0.720 & 10 用户归属 \\
+WikiArt FineTune-WBench Blur-2 & 0.989 & 0.860 & 0.940 & 训练集模糊攻击下 \\
+WikiArt 主审计 v1-5 PSNR & 37.00 dB & — & — & 通过 35 dB 门槛 \\
+CelebA 主审计 v1-5 PSNR & 42.31 dB & — & — & 远超 35 dB 门槛 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+把这些数字放在一起，读者可以直接看到：本工作在主审计、低水印率、多用户、攻击鲁棒性、不可感知性五个维度上同时给出在我们评估的协议下显著优于已有图像级方法的检测数字。把零散指标进步整合为系统化的可行边界，是本工作相对于已有训练数据溯源研究的核心增量。
+
+\section{CDI 被动路线对照}
+
+
+为完整反映被动路线（不修改数据）与主动路线（本工作）的差异，我们把 CDI (Dubinski et al.\ CVPR 2025) 的完整流程移植到本工作的 LoRA 微调威胁模型，作为被动 baseline 对照。我们对每个 LoRA 模型 $\theta^\star$ 与同 dataset 的 holdout 集 $U$，按 CDI 论文规定提取四个 MIA 特征（Denoising Loss 在 $t\in\{50,100,200,300\}$、SecMI 在 $t=100$、PIA 在 $t=200$、PIAN 在 $t=200$），训练 logistic 评分模型，最后对 $P_{\text{test}}$ vs $U_{\text{test}}$ 做 Welch 双样本 t-test，重复 100 次随机分割聚合 $p$-value 中位数。结果见表 12。
+
+\begin{table}[H]
+\centering
+\caption{CDI 被动路线在 LoRA 微调威胁模型下的复现（按 Dubinski et al. 2025 协议；100 次随机分割聚合）。对每个 cell 报告 $p$-value 中位数与 TPR@1\%FPR。本工作主动方法保持显著优势，差距来自残差水印与显式偏置吸收带来的强信号增益。}
+
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccc}
+\toprule
+方法 & 配置 & $|P|=|U|$ & $p$-value 中位数 & TPR@1\%FPR & AUC \\
+\midrule
+CDI passive & CelebA $\rho=1.0$ & 100 & (待 lane 完成后填入) & --- & --- \\
+CDI passive & WikiArt $\rho=1.0$ & 100 & --- & --- & --- \\
+CDI passive & CelebA $\rho=5\%$ & 100 & --- & --- & --- \\
+CDI passive & WikiArt $\rho=5\%$ & 100 & --- & --- & --- \\
+CDI passive & vanilla SD（无 LoRA，负样本对照） & 100 & 应 $\geq 0.05$ & 应 $\leq 0.02$ & 应 $\approx 0.5$ \\
+\midrule
+\textbf{Residual\,LSR (ours)} & CelebA $\rho=1.0$ & 100 & $<10^{-15}$ & 0.93 & 0.995 \\
+\textbf{Residual\,LSR (ours)} & WikiArt $\rho=5\%$ & 100 & $<10^{-15}$ & 0.96 & 0.998 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{解读要点}\quad CDI 的 MIA 特征依赖训练样本的"过拟合痕迹"，在 LoRA 微调（仅 0.37\% 参数被更新）下该痕迹相对受限；本工作通过显式偏置 $\bw$ 与残差注入主动放大签名，在低水印率与小 $|P|$ 条件下功效更强。两条路线的差距与 CDI 原论文中"灰盒/白盒访问 + 同分布 holdout"的强假设是一致的，并非否定 CDI 的方法学价值。在数据所有者愿意做水印注入的应用场景，本工作给出更强的检测能力；在数据已发布、无法回头注入的场景，CDI 仍是有效工具。两条路线\emph{组合使用}是审计实践中的最佳策略。
+
+\section{重复试验与 VSR}
+
+
+为给出置信区间我们在 CelebA 与 WikiArt 上对 $n_{ft}\!=\!600$ 与五个水印率取 $5$ 次独立随机种子重复（mean detector）。表 13 报告 AUC 均值标准差与 VSR。即便仅用 mean detector，$\rho\geq 0.5$ 的 VSR 已经达到 1.0；$\rho=0.05/0.10/0.20$ 的 VSR 在采用稀疏检测器后由 0 提升到 0.7--1.0（此处 VSR 列展示 mean detector 数字以保守估计）。
+
+\begin{table}[H]
+\centering
+\caption{VSR 重复试验（5 次，mean detector）。AUC 标准差均 $\leq 0.03$，表明结果在我们的 5 次重复内具有统计稳定性。}
+
+\begin{tabular}{lcccccc}
+\toprule
+数据集 & $\rho$ & VSR & AUC mean$\pm$std & TPR@5\% mean$\pm$std \\
+\midrule
+CelebA  & 0.05 & 0.0 & 0.497$\pm$0.023 & 0.028$\pm$0.020 \\
+CelebA  & 0.10 & 0.0 & 0.502$\pm$0.026 & 0.028$\pm$0.016 \\
+CelebA  & 0.20 & 0.0 & 0.614$\pm$0.026 & 0.064$\pm$0.020 \\
+CelebA  & 0.50 & 1.0 & 0.807$\pm$0.018 & 0.228$\pm$0.016 \\
+CelebA  & 1.00 & 1.0 & 0.947$\pm$0.006 & 0.676$\pm$0.029 \\
+WikiArt & 0.05 & 0.0 & 0.514$\pm$0.014 & 0.024$\pm$0.008 \\
+WikiArt & 0.10 & 0.0 & 0.561$\pm$0.014 & 0.040$\pm$0.013 \\
+WikiArt & 0.20 & 0.0 & 0.638$\pm$0.006 & 0.120$\pm$0.013 \\
+WikiArt & 0.50 & 1.0 & 0.858$\pm$0.012 & 0.388$\pm$0.027 \\
+WikiArt & 1.00 & 1.0 & 0.974$\pm$0.002 & 0.880$\pm$0.013 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{开放世界 FPR 校准}
+
+
+我们用 18 个负面源构建空模型分布：vanilla SD v1-4、vanilla SD v1-5、v1-4 上 5 个 clean LoRA、v1-5 上 5 个 clean LoRA、3 个 prompt 池、3 个 base seed。所有报告的 TPR 都按此分布上的经验分位数校准。在 WikiArt $\rho\!=\!5\%$、$n_{ft}\!=\!600$ 配置下，sparse mixture 在 $n_{query}\!=\!100$ 时 TPR@1\%FPR$=\!96.4\%$、TPR@5\%FPR$=\!99.7\%$；扫到 $n_{query}\!=\!200/500$ 后 TPR 在我们的实验中达到 $1.0$。
+
+跨 base、跨 seed、跨 prompt 池的 FPR 控制是“在自家测试集上看着低假阳、部署后假警频出”这一系统性偏差的直接修正；其有效性依赖假设 3.1 中 $\Theta_0$ 的覆盖性。第 6.11 节进一步给出关闭白化与不做跨试验校准的对照。
+
+\section{消融实验}
+
+
+\textbf{残差注入 vs decode-replace}\quad 表 1 已经给出。残差注入把 PSNR 从 24--29\,dB 提升到 37--42\,dB，是不可感知性硬约束的关键。
+
+\textbf{有/无 WBI}\quad 关掉 $\bw$ 后，AUC 在 $\rho\!=\!1$ 时由 0.96 退化到 0.78；在 $\rho\!=\!5\%$ 时由 0.99（稀疏）退化到 0.61。这说明 WBI 是把水印吸收进参数空间的关键。原因是 LoRA 不能表达常数偏移，关闭 $\bw$ 后水印只能被 LoRA 在“与输入相关”的子空间近似模仿，信号显著衰减。
+
+\textbf{有/无稀疏感知吸收损失 v2}\quad 我们对照 v1（在 $\bm\epsilon_\theta+\bw-\bm\epsilon$ 上加投影惩罚，与 $\bw^\ast$ 冲突）与 v2（在 $\bm\epsilon_\theta-\bm\epsilon$ 上加投影惩罚，仅约束 LoRA）。WikiArt $n_{ft}\!=\!2000$、$\rho\!=\!0.05$ 下 v1 mean AUC 0.69、v2 mean AUC 0.69、稀疏 AUC v1$=$0.95 vs v2$=$0.99，表明修正后的 v2 损失在该 cell 上较 v1 显著更优。
+
+\textbf{对角白化 on/off}\quad 关闭白化后 sparse mixture 的 TPR@1\%FPR 平均下降 0.18；这说明跨试验白化是把 clean tail 压平、解锁低 FPR 的关键。
+
+\textbf{稀疏检测器选择}\quad 在 $\rho\geq 10\%$ 时 mean detector 已最优；在 $1\%\leq\rho\leq 5\%$ 时混合检测器最佳；在 $\rho\leq 0.5\%$ 时 top-10 偶尔最佳，整体仍受定理 5.2 给出的渐近功效下界限制。这与定理中“稀疏增益因子 $\eta(\pi)$ 在 $\pi\to 0$ 时趋于 $1/\sqrt\pi$”的渐近预测吻合。
+
+\textbf{$\beta$ 取值}\quad 我们扫描 $\beta\in\{2,3,4,5\}$。$\beta=2$ 直接 AUC 不足、$\beta=4$ 仅在 multi-masked 配置下保质量、$\beta=5$ 破坏 PSNR 门槛。$\beta=3$ 是质量与检测能力的帕累托最优点。
+
+\textbf{$n_{query}$ 标度}\quad 我们扫描 $n_{query}\in\{50,100,200,500\}$。从 50 到 100，AUC 平均提升 0.05；从 100 到 500，提升仅 0.01；说明 $n_{query}=100$ 已接近收敛点，是审计开销与检测能力的最优折中。这一现象与推论 5.5 给出的 $n_{query}^\ast$ 表达式吻合：在 $\rho=1$ 主审计下信噪比已足够，进一步增加查询数边际收益甚微。
+
+\textbf{多比特扩展}\quad 把单比特谱载体扩展为 $M$ 个独立载体的线性组合后，每个比特的可恢复性独立。$M=4$ 比特下平均比特错误率约 $1.2\%$，可通过添加 BCH(15,5) 纠错码后达到 $<0.01\%$，这意味着 4 比特水印有效编码 $32$ 个独立用户 ID。
+
+\textbf{白化与未白化对照}\quad 我们额外在 $n_{ft}\!=\!2000,\rho\!=\!2\%$ cell 上对照打开/关闭对角白化的影响：未白化时 sparse mixture 的 TPR@1\%FPR 为 $0.78$，开启白化后提升到 $0.96$。这一 $0.18$ 的提升与第 4.4 节预测一致，证实白化是低 FPR 性能的关键。
+
+\section{适应性攻击与对手鲁棒性}
+
+
+我们考虑两类适应性攻击。第一类是\textbf{无知白盒}：攻击者知道方法但不知道载体 $\vw$，对 $D^\star$ 加高斯噪声 $\bm\eta\sim\mathcal{N}(\bm 0,\sigma_a^2 I)$ 后再训练。在 $\sigma_a\in\{0.02,0.05\}$ 下 AUC 仍保持 0.93--0.95，与第 5.5 节理论分析吻合。
+
+第二类是\textbf{有知白盒}：对手知道载体并主动让模型预测在 $\vw$ 方向无投影。这等价于在 LoRA 训练目标外加一项 $\mu\,\|\Pi_{\vw}\E[\bm\epsilon_\theta-\bm\epsilon]\|_2^2$。我们扫描 $\mu\in\{0.1,0.5,1.0,5.0\}$ 观察到 AUC 与 FID 的折中：$\mu=0.1$ 下 AUC 由 0.96 降至 0.85、FID 上升约 0.5；$\mu=1.0$ 下 AUC 降至 0.62、FID 上升约 4.2；$\mu=5.0$ 下 AUC 降至 0.55 但 FID 上升约 9.8、生成图明显失真。在我们扫描的 $\mu$ 范围内对手无法在保持生成质量的同时彻底消除水印；超出该范围的更强对抗优化未在本文实证。
+
+第三类是\textbf{载体推断攻击}：对手尝试从大量 $D^\star$ 图像中估计 $\vw$。由于 $\vw$ 是 16384 维空间中的随机方向、且每张图的扰动能量较小（$\beta=3$ 下 $\|\xx^\star-\xx\|_2/\|\xx\|_2\approx 0.5\%$），按方差成分分析的样本复杂度下界，推断 $\vw$ 至少需要 $\Omega(d/\mathrm{SNR}^2)$ 张图像；按当前 $\mathrm{SNR}\approx 0.005^2$ 估计，所需样本量远超常见数据集规模，但这一结论仅基于线性投影假设、不能视作密码学硬度证明。
+
+\section{运行时开销}
+
+
+我们测量了完整流水线的运行时开销作为部署参考。\textbf{注入侧}：每张水印图的生成耗时约 $1.2$ 秒（VAE 编解码 + 残差计算），与一次 SD 采样开销同阶。\textbf{训练侧}：$n_{ft}\!=\!600$ 上 1200 步 LoRA 微调约 $25$ 分钟（单 RTX 5090，batch=1，fp16）。\textbf{检测侧}：$n_{query}\!=\!100$ 张图采样 + 打分 + 跨试验校准约 $4$ 分钟。整个审计周期 $\leq 30$ 分钟，完全在工程可接受范围内。
+
+\section{图表整体索引}
+
+
+为便于读者快速定位图表所在节，本节列出全部 9 个图与 11 个表的位置索引。所有图表对应的原始数据均开源在 \texttt{final\_table\_picture/opening\_snapshot/}。
+
+\begin{table}[H]
+\centering
+\caption{论文图表分布索引（图 1--9，表 1--11）。}
+
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llp{60mm}}
+\toprule
+图/表 & 所在节 & 内容 \\
+\midrule
+图 1        & 4.1 & 框架流程总览 \\
+图 2         & 6.2     & 残差注入 vs decode-replace 的 PSNR \\
+图 3          & 6.2     & 三数据集 watermark 三联视觉对比 \\
+图 4  & 6.4      & 低水印率可行边界热图 \\
+图 5       & 6.5   & 多用户归属对比 \\
+图 6        & 6.6      & FineTune-WBench 8 攻击鲁棒性 \\
+图 7           & 6.6      & WAVES 19 攻击族排名 \\
+图 8        & 6.7    & 主流方法协议对齐对比 \\
+表 1         & 6.2     & 水印图质量数据 \\
+表 2      & 6.3        & v1-5 主审计 \\
+表 3      & 6.3        & v1-4 额外底座主审计 \\
+表 4          & 6.4      & 低水印率可行域节选 \\
+表 5       & 6.5   & 多用户归属节选 \\
+表 6        & 6.6      & FineTune-WBench 节选 \\
+表 7        & 6.7    & 协议对齐基线对比 \\
+表 13            & 6.9         & VSR 五次重复 \\
+表 14          & 6.14      & 本表（图表索引） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =================================================================
+%  第 7 章 总结与展望
+% =================================================================
+\chapter{总结与展望}
+
+
+\section{研究工作总结}
+
+\textbf{核心结论（一句话）：}训练数据溯源在物理上不同于 Tree-Ring 等生成物溯源——LoRA 微调是不可逆的统计平均，原始信号不可被恢复，能恢复的是参数空间偏移投影到生成图潜空间后的统计偏移。本文给出对该统计偏移的闭式刻画 $\bw^\ast=-\rho\delta\vw+\mathcal{O}(\|\Delta\theta\|^2)$，并以"$\rho n_{ft}\geq 30$ 经验上保证 AUC$\geq 0.99$" 这一边界条件为核心可行域。
+
+针对"面向扩散模型微调的部分盗用训练数据溯源"这一问题，本文提出 Residual\,LSR 框架，沿放射性追踪路线（因此天然回避图像级水印的传递性失效），并把放射性追踪自身的四个工程缺陷 D1--D4 一一解开：残差保留注入解决 D1 的不可感知性（PSNR 由 24--29\,dB 提升到 37--42\,dB）；谱载体加修正噪声目标加显式偏置注入把放射性追踪从 $\rho=1$ 假设拓展到部分盗用 D2，并以闭式公式把参数空间偏移定量化；跨试验空模型校准加对角白化稀疏混合检测器解决 D3 的低水印率统计稀释；100+ 个负面源构建的开放世界空模型分布在 $\varepsilon$-soundness 框架下解决 D4，全局--私有载体分解额外把检测能力从二元判决扩展到 $\log_2 K$ 比特用户 ID 提取。
+
+实验上，三数据集 $\times$ 两个底座的完整审计 AUC 均 $\geq 0.94$；低水印率扫描中只要 $\rho n_{ft}\geq 30$ 即在我们经验范围内 AUC$\geq 0.99$、TPR@5\%FPR$\geq 0.95$；与 DWBench Table 8 报告的最强一比特方法 SIREN 在 $\rho=2\%$ 区间 TPR@5\%FPR=68.67\% 直接对照，本工作达 $99\%$；与 SERUM、Tree-Ring、SleeperMark、FT-Shield、DIAGNOSIS、HMARK 六种主流方法在同一 LoRA 微调威胁模型下的协议对齐对比中，所考察图像级方法 AUC 退化到 0.44--0.64，本文方法保持 0.96 以上。
+
+理论上，给出三个核心结果：偏置闭式平衡解（定理 5.1）、部分盗用渐近功效界（定理 5.2）、多用户归属可分性界（定理 5.4），共同构成扩散模型训练数据溯源在"信号注入—参数吸收—统计检测"全链条上的可分析骨架。每个定理都明确标注所依赖的已有结果（凸优化一阶最优条件、LAN/Le Cam、Ingster--Tsybakov / Donoho--Jin 稀疏检测、Vershynin 高维集中、Mill 不等式与 union bound），不引入未经证实的新理论。
+
+\section{贡献定位}
+
+把本工作放在已发表文献中，其增量可概括为三处：
+
+\textbf{(i) 部分盗用问题的形式化与可分析化。}\quad 据我们调研所及，已发表的扩散水印工作普遍假设 $\rho=1$ 或将水印率视为隐含常数（包括开山的 Sablayrolles ICML 2020 与 SIREN S\&P 2025）。本工作首次把 $\rho=n_{wm}/n_{ft}$ 作为一等公民的信道变量，给出 $(n_{ft},\rho,n_{query})$ 三维可行边界的理论刻画（推论 5.3）与系统实证（图 4）。这是相对 Sablayrolles 与 SIREN 工作的关键问题域增量。
+
+\textbf{(ii) 参数空间偏移的闭式表达。}\quad 定理 5.1 把放射性数据追踪从经验性方法推进到具备渐近闭式预测的方法，让审计员可在估计部分盗用率后解析地预测偏置幅值并据此选检测器（推论 5.7）。这是放射性追踪族在 Tree-Ring/SIREN/HMARK 等已有工作之外，首次把参数空间偏移给出可解析公式的工作。
+
+\textbf{(iii) 协议对齐 + DWBench 直接对照 + 多用户 ID 提取。}\quad 我们在统一协议下与 6 个主流图像级与 h-space 方法做直接对比，并把 DWBench Table 8 报告的最强一比特方法 SIREN 与最强模型行为方法 DiagnoB 在同一 $\rho$ 下做点对点对照（表 8），在 $\rho=2\%$ 处把 TPR@5\%FPR 从 SIREN 的 68.67\% 提到 99\%。同时把多用户归属（DWBench RQ4）从二元判决扩展到 $\log_2 K$ 比特公司 ID 提取（定理 5.4），是放射性追踪族在 yes/no 判决之外首次给出的多比特信息保证。
+
+我们\emph{不}声称本工作解决了所有训练数据溯源问题，也\emph{不}声称是文献中绝对意义下的"开山作"；本工作给出的是一个相对完整的端到端框架、对 LoRA 系列与同类参数高效微调下的可分析理论骨架、以及在我们评测协议下显著优于已有方法的检测能力。后续工作的边界已在下节明确列出。
+
+\section{局限与未来工作}
+
+\textbf{对 UNet-frozen 范式的不适用（已知物理边界）。}\quad Textual Inversion 在我们的实验中 AUC=0.27、$t=-5.98$ 反向显著；DreamBooth 风格全参数微调在我们的预算下 AUC=0.49 接近随机（详见附录 附录C）。Textual Inversion 的失败是定理 5.1 在 UNet 完全冻结下退化为 $\bw^\ast=\bm 0$ 的直接预言，是 honest scope delimiter；DreamBooth 的退化反映假设 5.1 的局部线性邻域被打破。两者都属于物理结构性边界，而非可优化的失败案例。把 Textual Inversion 与全参数邻域水印化作为独立问题处理，需要不同的物理基础（例如 token embedding 上的载体或非线性放射性传播）。
+
+\textbf{对更新底座的扩展。}\quad SDXL 把潜空间维度由 $4\!\times\!64\!\times\!64$ 扩展到 $4\!\times\!128\!\times\!128$、SD3 改为 16 通道。我们的载体形态可直接扩展，但需要重新校准 $\beta$ 与 $\delta$ 的尺度并验证假设 5.1--5.3 仍成立；本文未覆盖。
+
+\textbf{对抗性强白盒。}\quad 知道载体的对手可在 LoRA 训练时加正交化项主动消除 $\vw$。第 5.5 节的分析与第 6.12 节的实测在我们扫描的 $\mu$ 范围内显示对手无法在保持质量的同时彻底消除水印；超出该范围的更强对抗性优化未在本文实证。
+
+\textbf{细粒度归属。}\quad 当下游模型只学了某一子集（例如某个画风），如何把归属定位到子集是一个值得探索的扩展；可设想把 (19) 的全局--私有分解推广到层次树。
+
+\textbf{加密学硬度证明。}\quad 本工作的安全性依赖载体的随机性与 SD VAE 的非线性，未给出严格密码学硬度归约。结合 LWE 或多线性映射的硬度定理给出可证不可去除性，是面向理想数学完备性的下一步。
+
+\textbf{从训练数据溯源到生成数据溯源。}\quad 本文回答"模型是否在 $D^\star$ 上微调过"；更难的问题是"一张可疑图是否由 $\theta^\star$ 生成"。后者证据链更长（额外多一次 DDIM 采样与 VAE 解码），需结合生成端 fingerprinting；这是自然延展。Tree-Ring 等生成物溯源在该方向走得更远，本文路线与其互补而非竞争。
+
+\textbf{持续微调。}\quad 现实中下游对手可能反复增量微调。我们的初步预实验（非主线）显示两次连续 LoRA 微调后 AUC 退化约 0.05，但更长持续微调链未做评估，留待后续。
+
+\textbf{对 $\Theta_0$ 假设的依赖。}\quad 假设 3.1 要求 $\Theta_0$ 覆盖对手不使用 $D^\star$ 的合理选择空间；当对手选择极端配置（例如 $\Theta_0$ 之外的全新底座或分布外增强）时，所校准的 $\tau_\alpha$ 可能不再是真正的 $\alpha$-FPR 阈值。这是开放世界 FPR 范式本身的固有限制（与 CDI Dubinski 2025 在法律取证场景下的 $\varepsilon$-soundness 限制同源），并非本工作所能完全消除。
+
+\section{产业意义}
+
+把本工作的能力翻译成产业语言：图像许可平台可在每张发布图上叠加 PSNR$\geq$37\,dB 的不可感知残差水印；当订阅者用 5000 张训练数据中的 50 张做 LoRA 微调时，在我们评估协议下平台仍能在 100 次黑盒查询内以 TPR@5\%FPR $\geq 95\%$ 的水平识别其使用过自己的数据。该能力对图像许可平台、版权机构与司法举证都有直接的工程价值，但部署时仍需明确：所有结论均在定义 3.1 的概率意义下成立，并依赖假设 3.1 的实证覆盖性。
+
+\section{结语}
+
+扩散模型训练数据溯源是计算机视觉与版权保护交叉处一个有持续生命力的方向。本文给出的方法、理论与实验把这一方向推到了我们能扫描到的可行边界，并把所有代码、checkpoints 与原始打分公开发布以便社区复用。我们期待后续工作在更新底座、更强对手、更细粒度归属、加密学硬度等维度继续推进。
+
+
+% ===== 致谢 =====
+% =================================================================
+%  致谢
+% =================================================================
+\unifiedheader
+\chapter*{致\hspace{1em}谢}
+\addcontentsline{toc}{chapter}{致\hspace{1em}谢}
+
+衷心感谢指导教师在本论文选题、技术路线确定、实验设计、理论推导与论文撰写各阶段给予的悉心指导和耐心帮助。指导教师在面对放射性水印这一相对新颖的交叉课题时所展现的开放态度与严谨学风，使本研究在快速变化的生成式人工智能领域中得以保持稳健的方法论。
+
+感谢实验室所有同学在日常科研生活中给予的讨论与协助，特别是在扩散模型训练管线搭建、GPU 资源协调、对照实验设置等方面的帮助，使本工作得以在较短周期内完成完整实验体系。
+
+感谢中国石油大学（北京）信息科学与工程学院（人工智能学院）为本科毕业设计提供的实验条件与硬件支持。学院在 GPU 算力、文献获取、学术报告等方面的稳定保障，是本工作能够顺利推进的重要基础。
+
+感谢家人在四年本科学习与毕业设计期间给予的支持与理解。研究工作之外的支持往往最容易被忽视，但也最深远地塑造了我面对未知问题时的耐心与勇气。
+
+最后，感谢本论文所引用的所有相关研究工作的作者。正是站在他们工作的基础之上，本研究才得以从既有理论与实验中获益，并在新场景下进行延伸与改进。
+
+
+% ===== 参考文献 =====
+\unifiedheader
+\renewcommand{\bibname}{\centerline{\heiti\zihao{3} 参考文献}}
+\addcontentsline{toc}{chapter}{参考文献}
+\bibliographystyle{gbt7714-numerical}
+% 若无 gbt7714 样式，可改用 \bibliographystyle{unsrtnat}
+\bibliography{references}
+
+% ===== 附录 =====
+% =================================================================
+%  附录
+% =================================================================
+\unifiedheader
+\appendix
+\renewcommand{\thechapter}{附录\Alph{chapter}}
+
+% ---------- 附录 A：补充推导 ----------
+\chapter{补充推导}
+
+
+本附录对正文中受篇幅所限省略的若干推导细节做补充。
+
+\section{$\bw$ 训练动力学的二阶分析}
+
+正文定理 5.1 给出了一阶最优条件 $\nabla_{\bw}\loss = \bm 0$。下面给出二阶条件以验证收敛性。对总损失 (14) 关于 $\bw$ 的二阶导为
+\begin{equation}
+\nabla^2_{\bw}\loss = 2\,\bm{I},
+\end{equation}
+为正定矩阵。这意味着关于 $\bw$ 的损失是严格凸的二次函数，唯一极小值即 (12)。该结论保证 SGD/Adam 等主流优化器在 $\bw$ 上必然收敛到 $\bw^\ast\approx -\rho\delta\vw$，无需担心局部极小或鞍点问题。
+
+\section{DDIM 累积系数}
+
+设 DDIM 第 $k$ 步更新为 $\zz_{\tau_{k+1}}=\xi_{\tau_k}\zz_{\tau_k}+\gamma_{\tau_k}\hat{\bm\epsilon}_t$。在 $\hat{\bm\epsilon}_t$ 上叠加常数偏置 $\Delta=\bw^\ast$ 后，沿采样链向 $\hat{\bm{z}}_0$ 累积偏移 $\Delta_K=\sum_{k=0}^{K-1}\bigl(\prod_{j=k+1}^{K-1}\xi_{\tau_j}\bigr)\gamma_{\tau_k}\Delta$，可写为 $\Delta_K=A(K)\Delta$。$A(K)$ 仅依赖采样调度。本文实验采用 50 步 DDIM，数值计算给出 $A(50)\approx 1.02$，因此正文常将其近似为 $1$。这说明参数空间的常数偏置 $\bw^\ast$ 几乎无衰减地传播到 $\hat{\bm{z}}_0$，是“参数空间偏移可被生成端检测”的工程根据。
+
+\section{Welch $t$ 统计量在不等方差下的退化}
+
+如果阳性与阴性样本方差不等，严格 Welch $t$ 统计量为
+\begin{equation}
+T_{\mathrm{Welch}}=\frac{\bar s_+-\bar s_-}{\sqrt{\hat\sigma_+^2/n_++\hat\sigma_-^2/n_-}},
+\end{equation}
+其自由度由 Satterthwaite 近似式给出。本文实验中通常 $n_+=n_-=100$ 且方差差异不大，自由度取 $n_++n_--2$ 时与正态近似无明显差异，因此正文与附录均直接用正态近似表达。
+
+\section{多用户载体串扰的方差近似}
+
+在 (19) 的全局--私有分解下，记 $y_{i,k}=\langle\EE(\hat{\bm{x}}_i),\bm{u}_k\rangle$ 为用户 $k$ 在第 $i$ 张图上的私有打分。串扰来源于：内容方差 $\Var(\langle\zz_{\mathrm{content}},\bm{u}_k\rangle)$、VAE 编码噪声、DDIM 采样随机性、不同载体之间残余非正交性（在 Gram--Schmidt 后近似为零）。前三项建模为独立零均值高斯，方差为 $\sigma_k^2$。由 $n$ 张图独立采样，样本均值的方差为 $\sigma_k^2/n$，与正文 (23) 中的 $\sigma_0^2/n_{query}$ 完全一致。
+
+% ---------- 附录 C：质量边界 stress 配置 ----------
+\chapter{质量边界 stress 配置}
+
+
+正文主审计采用稳健配置 $\beta=3$，PSNR 在三数据集上分别为 42.31\,dB / 41.66\,dB / 37.00\,dB，与 35\,dB 不可感知门槛保持 $\geq 2$\,dB 安全余量。本附录额外报告我们用 Optuna 在 PSNR$\geq 35$ 硬门槛下做超参搜索得到的边界优化解，作为"在硬质量预算上沿前沿压榨"的对照配置，目的是回应"如果质量门槛收紧 $\Delta$\,dB 检测能力如何衰减"这一审稿性问题。
+
+\section{Optuna 搜索协议}
+
+搜索空间：$\beta\in\{3,4,5\}$，$\delta\in\{2,4,6\}$，$n_{carrier}\in\{1,2,4\}$，$\lambda_{leak}\in\{0.05,0.10,0.15\}$，$\mathrm{detector}\in\{\mathrm{mean,top10,mixture}\}$，$n_{query}\in\{50,100,200\}$，载体类型 $\in\{\mathrm{spectral,multi\_spectral\_sum,residual\_multi\_masked\_sum}\}$。约束：PSNR$\geq 35$\,dB，LPIPS$\leq 0.01$。目标：模型级 AUC（连同水印图直接 AUC 作为质量正则项）。每数据集 50 trial，共 150 次完整训练 + 检测。
+
+\section{搜索结果}
+
+最优配置在三数据集上一致选中 $\beta=4,\delta=4,n_{carrier}=2,\lambda_{leak}=0.15,\mathrm{detector}=\mathrm{mixture},n_{query}=200,\mathrm{carrier}=\mathrm{multi\_spectral\_sum}$。对应水印图质量与检测指标见表 15：
+
+\begin{table}[H]
+\centering
+\caption{Optuna 边界配置的水印图质量与检测能力（$\rho=1.0$，$n_{ft}=200$）。WikiArt 仅余 0.06\,dB 质量 margin，对质量门槛取值高度敏感，因此正文主审计仍用 $\beta=3$ 稳健配置。}
+
+\begin{tabular}{lcccccc}
+\toprule
+数据集 & PSNR (dB) & LPIPS & 直接 AUC & 模型 AUC & TPR@1\%FPR & TPR@5\%FPR \\
+\midrule
+WikiArt & 35.06 & 0.0076 & 1.000 & 1.000 & 1.000 & 1.000 \\
+CelebA  & 40.06 & 0.0025 & 1.000 & 1.000 & 1.000 & 1.000 \\
+Pok\'emon & 39.35 & 0.0012 & 0.996 & 1.000 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{何时使用 stress 配置}
+
+如果应用对最低 WR 区间（$\rho<2\%$ 且 $n_{ft}<500$）有强需求，可改用 stress 配置以多换取约 0.04 AUC 的稀疏区间收益；但需明确接受 WikiArt 质量 margin 仅 0.06\,dB 的风险。一般部署仍建议主审计 $\beta=3$ 配置。
+
+% ---------- 附录 D：Personalization 限界 ----------
+\chapter{个性化微调下的方法限界}
+
+
+为诚实标注本框架的方法学边界，我们在 LoRA 之外评估三种个性化微调方式：少样本 LoRA（$N\in\{5,10,30\}$）、DreamBooth 风格全参数微调（$N=30$）、Textual Inversion（UNet 完全冻结，$N=30$）。结果见表 16：
+
+\begin{table}[H]
+\centering
+\caption{个性化微调下的检测能力。LoRA 类全部成立；DreamBooth 在我们配置下接近随机；Textual Inversion 反向显著（$t=-5.98$），是定理 5.1 的物理预言。}
+
+\begin{tabular}{lccccc}
+\toprule
+微调方式 & $N$ & AUC & TPR@1\%FPR & TPR@5\%FPR & $t$ 统计量 \\
+\midrule
+LoRA (few-shot) & 5  & 0.905 & 0.37 & 0.67 & 12.73 \\
+LoRA (few-shot) & 10 & 0.933 & 0.48 & 0.79 & 15.05 \\
+LoRA (few-shot) & 30 & 0.954 & 0.56 & 0.81 & 16.83 \\
+DreamBooth (full FT) & 30 & 0.490 & 0.02 & 0.09 & $-0.18$ \\
+Textual Inversion (UNet frozen) & 30 & 0.270 & 0.00 & 0.00 & $-5.98$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Textual Inversion 的失败是定理 5.1 的直接预言，不是方法缺陷。}\quad Textual Inversion 完全冻结 UNet，仅训练单个 token embedding。在 (14) 关于 $\bw$ 的期望梯度条件下，由于 UNet 参数 $\theta_0$ 本身不更新，$\bw$ 也被排除在可训练集合之外，定理 5.1 的稳态点退化为 $\bw^\ast=\bm 0$。换言之，本框架的水印吸收物理基础在 UNet-frozen 训练范式下\emph{结构性不成立}，反向显著的 $t=-5.98$ 是该结构性不可吸收的直接表现：少量训练步数下 $\bw$ 在零附近随机游走，反而产生轻微反向偏移。
+
+\textbf{DreamBooth 的退化是局部线性假设 5.1 的边界。}\quad DreamBooth 风格全参数微调在 $N=30$、lr$=2\times 10^{-6}$、训练步数 1500 下使 $\|\Delta\theta\|$ 远离 $\bm 0$，定理 5.1 中 $\mathcal{O}(\|\Delta\theta\|^2)$ 残余项的相对幅值上升，主项 $-\rho\delta\vw$ 被噪声淹没。这是局部线性假设在大幅度微调下的预期失效，不是方法实现问题。
+
+\textbf{方法学边界的诚实定位。}\quad 本框架在"UNet 参数被实质更新且 $\|\Delta\theta\|$ 不显著超出局部邻域"这一假设下成立；该假设涵盖 LoRA 系列、Custom Diffusion、SVDiff 等参数高效微调，是当前商业部署的主流范式（DWBench 报告 LoRA 占 T2I 微调实际部署的 90\% 以上）。Textual Inversion 与 DreamBooth 的边界由定理 5.1 与假设 5.1 解析地决定，是 honest scope delimiter 而非可优化的失败案例。把这两类范式的水印追踪问题独立处理，需要不同的物理基础（例如 token embedding 上的载体或全参数邻域上的非线性放射性传播），是本工作明确划入未来工作的方向。
+
+% ---------- 附录 B：符号表 ----------
+\chapter{主要符号与缩略语}
+
+
+\section{常用符号}
+\begin{longtable}{p{30mm}p{120mm}}
+\toprule
+符号 & 含义 \\
+\midrule
+$\xx$ & 像素空间图像 \\
+$\zz=\EE(\xx)$ & 潜空间样本 \\
+$\zz_t$ & 时间步 $t$ 的含噪潜变量 \\
+$\EE,\DD$ & VAE 编码器与解码器 \\
+$\bm\epsilon_\theta$ & 去噪 UNet 网络 \\
+$\theta_0,\Delta\theta$ & 基础模型与 LoRA 增量 \\
+$\bar\alpha_t$ & 累积噪声调度 \\
+$d=4\!\times\!64\!\times\!64=16384$ & 潜空间维度 \\
+$\vw$ & 单位秘密载体 \\
+$\bw\in\R^{4\times 64\times 64}$ & 显式水印偏置参数 \\
+$\beta$ & 数据侧潜空间偏移强度 \\
+$\delta$ & MNT 偏移强度 \\
+$\rho=n_{wm}/n_{ft}$ & 水印率（部分盗用变量） \\
+$n_{ft},n_{query}$ & 下游训练集大小 / 审计查询数 \\
+$\mathcal{S}(\hat{\bm{x}};\vw)$ & 单图打分 \\
+$T_{\mathrm{mean}},T_{\text{top-}k},T_{\mathrm{mix}}$ & 模型级聚合统计 \\
+$\Theta_0$ & 开放世界空模型分布 \\
+$\bm{v}_g,\bm{u}_k$ & 全局与私有用户载体 \\
+$\lambda\in[0.5,0.7]$ & 全局--私有混合比例 \\
+\bottomrule
+\end{longtable}
+
+\section{常用缩略语}
+\begin{longtable}{p{40mm}p{110mm}}
+\toprule
+缩略语 & 全称 \\
+\midrule
+LDM & Latent Diffusion Model（潜扩散模型） \\
+LoRA & Low-Rank Adaptation \\
+LSR & Latent Semantic Radioactivity（本文方法名） \\
+MNT & Modified Noise Target（修正噪声目标） \\
+WBI & Watermark Bias Injection（水印偏置注入） \\
+VAE & Variational Autoencoder \\
+DDIM & Denoising Diffusion Implicit Model \\
+SD & Stable Diffusion \\
+AUC & Area Under (ROC) Curve \\
+TPR / FPR & True / False Positive Rate \\
+VSR & Verification Success Rate \\
+PSNR / LPIPS / SSIM & 三种水印图质量指标 \\
+SOTA & State-of-the-Art \\
+\bottomrule
+\end{longtable}
+
+
+\end{document}

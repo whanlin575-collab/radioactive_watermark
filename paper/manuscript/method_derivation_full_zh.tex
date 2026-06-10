@@ -1,0 +1,593 @@
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue
+}
+
+\newtheorem{theorem}{定理}
+\newcommand{\vw}{\mathbf{v}_w}
+\newcommand{\bw}{\mathbf{b}_w}
+\newcommand{\zz}{\mathbf{z}}
+\newcommand{\xx}{\mathbf{x}}
+\newcommand{\EE}{\mathcal{E}}
+\newcommand{\DD}{\mathcal{D}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+
+\title{放射性追踪方法全过程推导说明\\
+\large 从扩散训练目标到黑盒归属证明}
+\author{匿名整理稿}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+本文档专门解释本文放射性追踪方法是如何从扩散模型的标准训练目标一步一步推导出来的，并回答两个核心问题：第一，为什么本文的方法必须由“谱载体优化 + 修正噪声目标 + 显式偏置注入 + 黑盒统计检测”四部分共同组成；第二，为什么这些设计会使得一个在训练数据中植入的秘密信号，在扩散模型完成下游微调后仍然以“放射性”的方式出现在后续生成结果中。全文按照“从检测目标反推训练机制”的思路组织：先定义我们究竟想证明什么，再从扩散模型的去噪训练和 DDIM 采样方程出发，推导出为了让黑盒检测成立，模型内部必须学会什么；随后解释仅做数据扰动为什么不够、为什么 MNT 还不够、为什么 LoRA 存在结构性盲点、为什么 WBI 是必要的；最后说明生成阶段的常数偏置如何在每一步去噪中累积，并最终转化为可由审计方统计检出的模型级放射性信号。
+\end{abstract}
+
+\tableofcontents
+
+\section{写这份文档的目的}
+
+在普通图像水印任务中，我们往往关心的是“单张图像里有没有水印”“这张图像里能不能解出 payload”。而本文研究的问题更强，也更接近现实审计需求：\textbf{如果第三方拿走了我的图像，对一个公开扩散模型进行了下游微调，那么在我只能黑盒查询这个嫌疑模型的情况下，能否证明它使用过我的训练数据？}
+
+这一定义意味着本文的方法不能只停留在“某张训练图像中被加了一个隐蔽图案”，而必须满足如下要求：
+\begin{enumerate}[leftmargin=2em]
+\item 水印不是只存在于训练图像本身，而是必须穿过下游训练过程，进入嫌疑模型的参数化行为中；
+\item 这种痕迹不能依赖访问模型权重，而应当能够在后续任意生成图像中被统计观察到；
+\item 单张图像上的痕迹可以很弱，但在很多张输出图像上累积后必须稳定可检；
+\item 攻击者如果不知道秘密载体方向，就不应当容易在低失真约束下去掉这一痕迹。
+\end{enumerate}
+
+因此，本文方法不是“往扩散图像上再贴一层水印”，而是在构造一种\textbf{模型级的训练来源追踪信号}。这就是本文所说的“放射性”。
+
+\section{先说结论：我们到底想让模型学会什么}
+
+\subsection{最终可观测量}
+
+审计方真正能看到的只有嫌疑模型生成的图像。设嫌疑模型输出图像为 $\xx^{(i)}$，VAE 编码器为 $\EE(\cdot)$，秘密载体为 $\vw$，干净参考均值为 $\bm{\mu}_{\text{clean}}$，则本文定义每张图像的检测分数为
+\begin{equation}
+s_i=\langle \EE(\xx^{(i)})-\bm{\mu}_{\text{clean}},\vw\rangle.
+\label{eq:score}
+\end{equation}
+
+如果嫌疑模型确实使用了目标数据训练，那么我们希望这些分数的均值显著大于 0；如果嫌疑模型没有使用目标数据，那么这些分数应围绕 0 波动。于是审计问题最终转化为统计检验问题：
+\begin{equation}
+H_0:\ \E[s]\le 0,\qquad H_1:\ \E[s]>0.
+\end{equation}
+
+换句话说，\textbf{我们真正想让模型学会的，是在它未来所有输出图像的潜空间编码中，都出现一个沿秘密方向 $\vw$ 的微弱但稳定的正偏移。}
+
+\subsection{从检测目标反推模型内部需要什么}
+
+如果我们希望式 \eqref{eq:score} 的均值稳定为正，那么最直接的要求就是：对嫌疑模型生成的最终潜变量 $\zz_0^{\text{gen}}$，应存在
+\begin{equation}
+\E[\zz_0^{\text{gen}}]\approx \E[\zz_0^{\text{clean}}]+a\vw,\qquad a>0.
+\label{eq:goal-latent}
+\end{equation}
+
+也就是说，相比干净模型，水印模型在最终生成潜变量上应多出一个\textbf{内容无关、方向固定}的偏移 $a\vw$。只要这个偏移真实存在，那么不同提示词、不同内容、不同随机种子带来的内容方差会在多样本平均中相互抵消，而沿秘密方向的公共偏移会保留下来，于是 Welch $t$ 检验便有可能稳定通过。
+
+因此，整个方法的推导链条可以概括为：
+\begin{center}
+希望黑盒统计分数显著大于 0
+$\Longrightarrow$
+希望最终生成潜变量存在固定方向偏移
+$\Longrightarrow$
+希望每一步去噪预测都带有相同方向的常数偏置
+$\Longrightarrow$
+必须在训练目标和参数结构上显式把这个偏置学进去。
+\end{center}
+
+\section{从扩散模型基本方程开始推导}
+
+\subsection{标准扩散训练}
+
+潜扩散模型把图像 $\xx$ 通过 VAE 编码为潜变量 $\zz_0=\EE(\xx)$，然后在前向加噪过程中形成
+\begin{equation}
+\zz_t=\sqrt{\bar{\alpha}_t}\zz_0+\sqrt{1-\bar{\alpha}_t}\bm{\epsilon},
+\qquad \bm{\epsilon}\sim \mathcal{N}(0,I).
+\label{eq:forward}
+\end{equation}
+
+训练时，UNet 去噪器 $\epsilon_\theta(\zz_t,t,c)$ 的任务是预测噪声 $\bm{\epsilon}$，标准目标为
+\begin{equation}
+L_{\text{orig}}(\theta)=\E_{t,\zz_0,\bm{\epsilon}}
+\Big[\|\epsilon_\theta(\zz_t,t,c)-\bm{\epsilon}\|_2^2\Big].
+\label{eq:orig-loss}
+\end{equation}
+
+这一目标的含义很清楚：模型只需要学会把内容相关的噪声预测对即可，不需要对任何秘密方向产生固定偏移。
+
+\subsection{标准 DDIM 采样}
+
+在采样阶段，模型从高斯噪声 $\zz_T$ 开始，反复调用去噪器预测噪声，然后用调度器更新得到 $\zz_{t-1}$。虽然不同实现的写法略有差异，但对本文而言最重要的不是每个系数的具体形式，而是下面这个性质：
+
+\begin{quote}
+\textbf{DDIM / DDPM 调度器对噪声预测 $\hat{\bm{\epsilon}}_t$ 的依赖是仿射的。}
+\end{quote}
+
+也就是说，存在某个随时间步变化的仿射映射 $F_t$，使得
+\begin{equation}
+\zz_{t-1}=F_t(\zz_t,\hat{\bm{\epsilon}}_t).
+\end{equation}
+
+如果我们把预测噪声写成
+\begin{equation}
+\hat{\bm{\epsilon}}_t = \hat{\bm{\epsilon}}_t^{\text{clean}}+\Delta,
+\end{equation}
+其中 $\Delta$ 是一个与输入内容无关的常数偏置，那么由仿射性可知
+\begin{equation}
+\zz_{t-1}
+=F_t(\zz_t,\hat{\bm{\epsilon}}_t^{\text{clean}})
+ + G_t\Delta,
+\label{eq:affine}
+\end{equation}
+其中 $G_t$ 是仅依赖调度器和时间步的线性算子。
+
+把这一关系沿整个去噪链展开，就得到
+\begin{equation}
+\zz_0^{\text{wm}}
+\approx
+\zz_0^{\text{clean}}
+\Big(\sum_{t} A_t G_t\Big)\Delta.
+\label{eq:accumulation}
+\end{equation}
+
+这就是本文方法中最关键的物理图像：\textbf{如果每一步噪声预测都带有同一个常数偏置，那么这个偏置会在整条采样链中被连续积分，最终变成最终潜变量上的稳定漂移。} 也正因为如此，代码实现里会在每个 DDIM 步之后都把 $\bw$ 加到 \texttt{eps\_cfg} 上，而不是只在最后一步补一个偏移。
+
+\section{为什么“只在数据层改图像”不够}
+
+\subsection{数据层扰动在前向加噪中被衰减}
+
+设我们只对训练图像潜变量做数据层扰动：
+\begin{equation}
+\widetilde{\zz}_0=\zz_0+\rho \vw.
+\label{eq:data-perturb}
+\end{equation}
+
+那么加噪后的潜变量变为
+\begin{equation}
+\widetilde{\zz}_t
+=\sqrt{\bar{\alpha}_t}(\zz_0+\rho\vw)+\sqrt{1-\bar{\alpha}_t}\bm{\epsilon}
+=\zz_t+\sqrt{\bar{\alpha}_t}\rho\vw.
+\label{eq:data-attenuation}
+\end{equation}
+
+这说明数据层水印在时间步 $t$ 的有效强度是 $\sqrt{\bar{\alpha}_t}\rho$。当 $t$ 较大时，$\bar{\alpha}_t$ 很小，水印项几乎消失在噪声中。由于扩散训练会对很多时间步取平均，数据侧小扰动很容易在这一平均过程中被严重削弱。
+
+\subsection{LoRA 的低秩子空间再次压缩信号}
+
+即便数据层扰动仍能通过训练影响到参数，它也不可能完整进入 LoRA 可训练子空间。若潜空间维度为 $d$、LoRA rank 为 $r$，则一个随机方向进入 LoRA 子空间的能量比例上界大致只有 $r/d$。在本文配置下，$d=16384$、$r=16$，于是
+\begin{equation}
+\sqrt{r/d}\approx 0.031,
+\end{equation}
+意味着超过 96\% 的方向能量天然不会被低秩更新稳定吸收。
+
+因此，只靠式 \eqref{eq:data-perturb} 这样的被动数据扰动，最终得到的水印信号会同时受到\textbf{前向加噪衰减}和\textbf{低秩子空间瓶颈}的双重压缩。这正是为什么纯 data-level watermark 在扩散模型微调任务中通常只能得到接近随机的检测效果。
+
+\section{第一步：既然数据层不够，就直接改训练目标}
+
+\subsection{倒推：为了让采样链每一步都带偏移，训练目标应该怎么写}
+
+前面已经说明，如果我们希望最终潜变量沿 $\vw$ 方向产生稳定偏移，那么最理想的方式不是指望网络“自己从图像里悟出来”，而是直接在训练目标中告诉它：\textbf{你预测的不是普通噪声 $\bm{\epsilon}$，而是一个带有固定偏置的目标。}
+
+因此本文将目标从标准噪声改为
+\begin{equation}
+\bm{\epsilon}' = \bm{\epsilon}-\delta \vw,
+\label{eq:mnt-target}
+\end{equation}
+其中 $\delta>0$ 为注入强度。于是训练目标变成
+\begin{equation}
+L_{\text{MNT}}(\theta)
+=\E\Big[\|\epsilon_\theta(\zz_t,t,c)-(\bm{\epsilon}-\delta\vw)\|_2^2\Big].
+\label{eq:mnt-loss}
+\end{equation}
+
+这一步非常关键：它把“水印是否能留下来”从一个被动现象变成了一个\textbf{被优化器直接推动的目标}。模型不再只是碰巧在训练数据里看到一点弱信号，而是每一次梯度更新都在被明确要求向 $-\delta\vw$ 的方向修正。
+
+\subsection{MNT 的直观意义}
+
+MNT 的本质可以概括为：
+\begin{quote}
+标准扩散训练让模型学会“把噪声预测对”；MNT 则让模型在“把噪声预测对”的同时，再额外学会一个固定的秘密偏移。
+\end{quote}
+
+这一步解释了为什么本文水印会具有“放射性”：因为它不是附着在少数训练图像上的视觉纹理，而是被优化过程内化成了去噪器的一部分行为规则。
+
+\section{第二步：为什么 MNT 还不够，必须引入 WBI}
+
+\subsection{LoRA 的结构性盲点}
+
+如果我们使用标准 LoRA 微调，单层更新写成
+\begin{equation}
+f_{\text{LoRA}}(\xx)=(W+BA)\xx.
+\label{eq:lora}
+\end{equation}
+
+这个形式的本质是：输出始终是输入的函数，没有独立的常数项。于是当我们希望模型学习的是
+\begin{equation}
+\epsilon_\theta(\zz_t,t,c)\approx \bm{\epsilon}-\delta\vw,
+\label{eq:need-constant}
+\end{equation}
+右边的 $-\delta\vw$ 是一个\textbf{与输入 $\zz_t$、时间步 $t$ 和文本条件 $c$ 都无关的固定偏置}。而式 \eqref{eq:lora} 并不擅长存储这样一个全局常数。
+
+因此，若只用 MNT 而不增加显式偏置通道，模型只能尝试用复杂的输入依赖映射去近似一个输入无关常数。这种近似通常是不稳定的，也容易在继续训练中被抹平。你的实验结果正好验证了这一点：MNT-only 时 AUC 接近 0.55，而 MNT+WBI 时 AUC 接近 1。
+
+\subsection{WBI 的形式}
+
+为了解决这个问题，本文在去噪器输出端引入显式偏置参数
+\begin{equation}
+\hat{\bm{\epsilon}}=\epsilon_\theta(\zz_t,t,c)+\bw.
+\label{eq:wbi}
+\end{equation}
+
+于是训练损失变成
+\begin{equation}
+L(\theta,\bw)=
+\E\Big[\|\epsilon_\theta(\zz_t,t,c)+\bw-(\bm{\epsilon}-\delta\vw)\|_2^2\Big].
+\label{eq:wbi-loss}
+\end{equation}
+
+\subsection{为什么 WBI 会学成 $-\delta\vw$}
+
+对式 \eqref{eq:wbi-loss} 关于 $\bw$ 求梯度：
+\begin{equation}
+\nabla_{\bw}L
+=2\E\Big[\epsilon_\theta(\zz_t,t,c)+\bw-(\bm{\epsilon}-\delta\vw)\Big].
+\end{equation}
+
+令梯度为 0，则最优点满足
+\begin{equation}
+\bw^*
+=-\delta\vw+\E[\bm{\epsilon}-\epsilon_\theta(\zz_t,t,c)].
+\label{eq:bw-opt}
+\end{equation}
+
+在训练后期，如果 LoRA 负责的输入依赖去噪部分已经较好拟合普通噪声，则
+\begin{equation}
+\E[\bm{\epsilon}-\epsilon_\theta(\zz_t,t,c)]\approx 0,
+\end{equation}
+从而得到
+\begin{equation}
+\bw^*\approx -\delta\vw.
+\label{eq:bw-final}
+\end{equation}
+
+这就实现了一个非常漂亮的分工：
+\begin{itemize}[leftmargin=2em]
+\item LoRA 负责内容相关、输入相关的去噪；
+\item WBI 负责内容无关、常数型的水印偏置。
+\end{itemize}
+
+也就是说，本文方法不是强迫同一套参数同时完成“图像质量”和“水印偏置”两项互相冲突的任务，而是把二者显式解耦了。
+
+\section{第三步：为什么这样训练出来的模型会“有放射性”}
+
+\subsection{训练阶段内化的是模型行为，而不是某一张图}
+
+所谓“放射性”，其本质并不是某一张图像上有一个固定图案，而是：\textbf{只要模型是用这批数据训练出来的，它后续任意生成的新样本里，都会带有同一秘密方向上的弱偏移。}
+
+在本文方法中，这种现象出现的原因是：
+\begin{enumerate}[leftmargin=2em]
+\item DM1 把所有训练样本都沿同一秘密载体方向做了统一标记；
+\item MNT 强迫模型在训练目标中持续向 $-\delta\vw$ 偏移；
+\item WBI 把这一偏移作为一个全局常数写进了模型输出；
+\item 在采样阶段，$\bw$ 被加到每一个 DDIM 时间步的预测噪声上；
+\item 这些微小偏移在整个采样链上累计，最终转化为最终潜变量上的稳定偏移；
+\item 当我们对很多生成图像做统计平均时，内容噪声相互抵消，而这个公共偏移被保留下来。
+\end{enumerate}
+
+因此，它像“示踪剂”一样通过训练过程进入模型，再从模型持续扩散到未来的生成结果中。这正是“放射性”的含义。
+
+\subsection{为什么单张图像不明显，但统计上很强}
+
+单张图像的潜变量可以写成
+\begin{equation}
+\EE(\xx^{(i)})=\bm{\mu}_{\text{content}}^{(i)} + a\vw + \bm{\eta}^{(i)},
+\end{equation}
+其中 $\bm{\mu}_{\text{content}}^{(i)}$ 是内容相关主成分，$a\vw$ 是公共水印偏移，$\bm{\eta}^{(i)}$ 是随机误差。由于内容项远大于水印项，所以对单张图像而言，肉眼很难看出任何固定图案。但把很多输出都投影到秘密方向 $\vw$ 上后，内容项在这一方向上的正负波动近似抵消，而公共偏移 $a$ 会稳定累加，于是均值
+\begin{equation}
+\bar{s}=\frac{1}{n}\sum_{i=1}^{n}\langle \EE(\xx^{(i)})-\bm{\mu}_{\text{clean}},\vw\rangle
+\end{equation}
+会显著大于 0。也就是说，\textbf{本文方法的核心不是“单样本强水印”，而是“跨样本稳定弱偏移”。}
+
+\section{第四步：从训练到推理的全过程}
+
+\subsection{阶段 A：数据所有者如何做 DM1}
+
+\begin{enumerate}[leftmargin=2em]
+\item 用 VAE 编码器把训练图像映射到潜空间，得到 $\zz_j=\EE(\xx_j)$。
+\item 在若干时间步上计算扩散损失关于潜变量的梯度 $\mathbf{g}_{j,t}$。
+\item 构造时间加权梯度协方差
+\begin{equation}
+G_w=\frac{1}{N}\sum_{j=1}^{N}\sum_{t\in\mathcal{T}} w(t)\mathbf{g}_{j,t}\mathbf{g}_{j,t}^{\top}.
+\end{equation}
+\item 取主特征向量作为谱载体
+\begin{equation}
+\vw=\arg\max_{\|\mathbf{v}\|=1}\mathbf{v}^{\top}G_w\mathbf{v}.
+\end{equation}
+\item 对所有样本执行统一方向的潜空间标记
+\begin{equation}
+\widetilde{\zz}_j=\zz_j+\beta\vw.
+\end{equation}
+\item 再解码回图像，形成分发给下游用户的训练数据。
+\end{enumerate}
+
+这一步的核心意义在于：不是随机找一个方向做扰动，而是先找“最可能沿训练动力学被保留下来”的方向。
+
+\subsection{阶段 B：下游微调时 DM2 如何发生}
+
+微调时，代码实际做的是：
+\begin{enumerate}[leftmargin=2em]
+\item 对当前 batch 编码得到潜变量，采样噪声 $\bm{\epsilon}$ 与时间步 $t$；
+\item 用调度器形成 noisy latents；
+\item 通过 UNet 预测噪声 $\epsilon_\theta(\zz_t,t,c)$；
+\item 若启用 MNT，则把目标改为 $\bm{\epsilon}-\delta\vw$；
+\item 若启用 WBI，则损失写成
+\begin{equation}
+\|\epsilon_\theta(\zz_t,t,c)+\bw-(\bm{\epsilon}-\delta\vw)\|_2^2.
+\end{equation}
+\item 用梯度下降同时更新 LoRA 参数和 $\bw$。
+\end{enumerate}
+
+实际实现中还加入了一个 warmup 细节：训练初期把 $\delta$ 从 0 逐渐线性升高到目标值，避免模型在一开始就被过强的水印目标扰乱正常收敛。这一点对应代码中的 \texttt{delta\_now = radio\_delta * min(1.0, (epoch + 1) / warmup\_epochs)}。
+
+\subsection{阶段 C：为什么推理时要在每一步 DDIM 后加 $\bw$}
+
+训练完成后，\texttt{wm\_bias.pt} 被保存下来；推理时，如果检测到模型带有 \texttt{\_wm\_bias}，代码会进入自定义 DDIM 采样流程。在每一个时间步：
+\begin{enumerate}[leftmargin=2em]
+\item 先做 classifier-free guidance，得到
+\begin{equation}
+\hat{\bm{\epsilon}}_{\text{cfg}}
+:=\hat{\bm{\epsilon}}_{\text{unc}}
++ \lambda(\hat{\bm{\epsilon}}_{\text{text}}-\hat{\bm{\epsilon}}_{\text{unc}}).
+\end{equation}
+\item 然后再执行
+\begin{equation}
+\hat{\bm{\epsilon}}_{\text{final}}
+=\hat{\bm{\epsilon}}_{\text{cfg}}+\bw.
+\end{equation}
+\item 最后把 $\hat{\bm{\epsilon}}_{\text{final}}$ 送入调度器更新潜变量。
+\end{enumerate}
+
+注意这一步非常重要：\textbf{$\bw$ 是在 CFG 之后加进去的。} 这意味着水印偏置不是被文本条件单独吸收，也不是先加到无条件分支或条件分支的某一侧，而是直接作用在最终用于采样更新的噪声预测上。因此它会对每一步的潜变量更新都产生线性贡献。
+
+\subsection{阶段 D：审计方如何黑盒检测}
+
+得到嫌疑模型输出后，审计方并不需要反演扩散过程，也不需要访问任何参数，只需：
+\begin{enumerate}[leftmargin=2em]
+\item 用同一个 VAE 编码所有生成图像；
+\item 减去干净参考均值 $\bm{\mu}_{\text{clean}}$；
+\item 对秘密载体 $\vw$ 做投影，得到分数 $s_i$；
+\item 对可疑模型输出分数与干净模型输出分数执行 Welch $t$ 检验；
+\item 额外报告 AUC、TPR@1\%FPR、TPR@5\%FPR。
+\end{enumerate}
+
+这就是为什么本文可以在严格意义上宣称自己是黑盒审计：检测时完全不访问嫌疑模型内部权重。
+
+\section{第五步：为什么它在扩散模型里尤其具有放射性}
+
+\subsection{因为扩散模型的采样本身是“重复调用同一去噪器”的过程}
+
+分类器或判别模型通常只做一次前向传播；而扩散模型生成一张图像，需要在几十甚至上百个时间步上反复调用同一去噪器。于是，只要去噪器内部存在一个稳定的常数偏置，这个偏置就不会只出现一次，而会在整个采样链上不断累积。
+
+这使得扩散模型对“固定方向上的弱常数偏置”非常敏感。换言之，\textbf{扩散模型的迭代采样结构天然放大了被持续注入的弱偏移。}
+
+\subsection{因为潜空间是高维的，秘密方向很难被盲估计}
+
+Stable Diffusion v1.4 的潜空间维度为 $4\times64\times64=16384$。在这样一个高维空间里，一个固定秘密方向只占极小的一维。攻击者若不知道 $\vw$，想靠盲目优化或简单 PCA 恢复它，必须对抗极大的内容方差与维数灾难。这就是为什么 key-blind 攻击远弱于 key-aware 攻击。
+
+\subsection{因为放射性信号是“跨样本稳定的公共项”}
+
+扩散模型输出的内容变化极大，但本文水印并不依赖某一个特定内容结构，而是依赖所有输出共享的一个潜空间公共偏移。因此，只要样本数足够，内容噪声会在统计平均中消失，而水印项不会消失。这一点和放射性示踪非常相似：单次观测未必明显，但在大量观测上具有统计稳定性。
+
+\section{第六步：多比特、多用户与原始信息恢复为什么成立}
+
+\subsection{从一比特判决推广到多比特 payload}
+
+单比特放射性检测回答的是“这是不是我的数据”这一问题，本质上只需要一个载体方向 $\vw$。如果希望恢复更丰富的原始信息，例如版权登记号、用户 ID、协议版本、文本哈希甚至文本本身，那么自然的推广方式不是训练 $K$ 个独立模型，而是在同一个模型中构造一组两两正交的载体
+\begin{equation}
+\{\vw_1,\vw_2,\dots,\vw_K\},\qquad \langle \vw_i,\vw_j\rangle=0\ (i\neq j).
+\end{equation}
+
+令原始语义消息记为 $m$，先编码为规范 payload
+\begin{equation}
+p=\text{ownerID}\ \|\ \text{version}\ \|\ \text{textHash}\ \|\ \text{CRC},
+\end{equation}
+再经过纠错编码得到 codeword $\mathbf{b}=(b_1,\dots,b_K)\in\{0,1\}^K$。将其映射到双极性符号
+\begin{equation}
+c_k=2b_k-1\in\{-1,+1\},
+\end{equation}
+并以这些符号去加权载体，得到复合训练载体
+\begin{equation}
+\vw_{\text{payload}}
+=\frac{\sum_{k=1}^{K}\alpha_k c_k \vw_k}
+{\left\|\sum_{k=1}^{K}\alpha_k c_k \vw_k\right\|},
+\label{eq:payload-carrier}
+\end{equation}
+其中 $\alpha_k$ 为每一比特的权重，本文默认取 1。训练时的 MNT 目标因此推广为
+\begin{equation}
+\bm{\epsilon}_{\text{target}}
+=\bm{\epsilon}-\delta_{\text{eff}}\vw_{\text{payload}},
+\label{eq:payload-target}
+\end{equation}
+其中 $\delta_{\text{eff}}$ 按照复合载体范数进行缩放，使每一比特仍能保持接近原始单载体设置的有效注入强度。
+
+\subsection{为什么多比特 MNT + WBI 仍然是线性的}
+
+这一推广之所以自然成立，原因在于本文方法中真正被模型学习的是\textbf{常数偏置}而不是“某一个特殊形状的图像纹理”。一旦把单载体 $\vw$ 换成复合载体 $\vw_{\text{payload}}$，训练损失就变成
+\begin{equation}
+L(\theta,\bw)=
+\E\Big[
+\|\epsilon_\theta(\zz_t,t,c)+\bw-(\bm{\epsilon}-\delta_{\text{eff}}\vw_{\text{payload}})\|_2^2
+\Big].
+\end{equation}
+与单比特情况完全同理，对 $\bw$ 求梯度可得其最优点满足
+\begin{equation}
+\bw^*
+\approx
+-\delta_{\text{eff}}\vw_{\text{payload}}.
+\label{eq:payload-bias}
+\end{equation}
+再由 DDIM 采样对常数偏置的仿射累积性质可得
+\begin{equation}
+\E[\EE(\xx^{\text{gen}})-\bm{\mu}_{\text{clean}}]
+\approx
+A(T)\sum_{k=1}^{K}\alpha_k c_k \vw_k,
+\label{eq:multibit-latent}
+\end{equation}
+其中 $A(T)$ 是仅依赖采样步数的累积因子。现在对任一载体 $\vw_k$ 做投影，即得到第 $k$ 个近似独立的标量子信道
+\begin{equation}
+y_k
+=
+\langle \EE(\xx^{\text{gen}})-\bm{\mu}_{\text{clean}},\vw_k\rangle
+=
+A(T)\alpha_k c_k+\eta_k.
+\label{eq:scalar-channel}
+\end{equation}
+这一步是多比特放射性扩展中最关键的推导：\textbf{复合常数偏置经过正交投影，会自然分解成一组近似独立的标量信道。} 由于载体彼此正交，$y_k$ 中不会混入其他比特的一阶干扰项，剩下的只是不随 bit index 定向的内容噪声 $\eta_k$。
+
+\subsection{模型级黑盒主解码器：从许多输出图像恢复 payload}
+
+在模型级黑盒解码中，审计方从嫌疑模型查询 $n$ 张图像，对每一张图像和每一条载体都计算
+\begin{equation}
+y_{i,k}=
+\langle \EE(\xx_i)-\bm{\mu}_{\text{clean}},\vw_k\rangle.
+\end{equation}
+然后对同一 bit 通道求样本均值
+\begin{equation}
+\bar{y}_k=\frac{1}{n}\sum_{i=1}^{n}y_{i,k}
+=A(T)\alpha_k c_k+\bar{\eta}_k,
+\qquad
+\mathrm{Var}(\bar{\eta}_k)=\sigma_k^2/n.
+\end{equation}
+
+于是第 $k$ 位的硬判决可以写成
+\begin{equation}
+\hat{c}_k=\mathrm{sign}(\bar{y}_k),\qquad
+\hat{b}_k=\frac{\hat{c}_k+1}{2}.
+\end{equation}
+如果需要软判决，则可进一步定义似然比近似量
+\begin{equation}
+\mathrm{LLR}_k=
+\frac{\bar{y}_k}{\sigma_k/\sqrt{n}+\varepsilon}.
+\end{equation}
+当 $\mathrm{LLR}_k$ 的绝对值越大，就表示这一比特恢复越有把握。最后，把得到的逻辑比特序列送入纠错解码器，先恢复 ownerID、version、textHash 和 CRC，再通过 ownerID 映射到注册表中的人类可读版权文本。这就是本文建议的\textbf{主解码链路}。
+
+\subsection{为什么要把原始信息拆成 ownerID 与文本映射}
+
+如果直接把整段中文版权声明原样编码进模型，会带来两个问题。第一，文本长度往往不固定，会显著抬高所需 bit 数；第二，审稿人更容易质疑“长文本在黑盒条件下是否真的稳定可恢复”。因此，更严谨的做法是把“原始信息恢复”拆成两个层次：
+\begin{enumerate}[leftmargin=2em]
+\item 论文主线证明：固定长度规范 payload 可以稳定恢复；
+\item 应用层恢复：根据 ownerID 到注册表中查到人类可读版权文本。
+\end{enumerate}
+这样既保留了“能恢复原始信息”的应用价值，也避免让主理论负担过重。
+
+\subsection{实验协议上为什么还要再拆成 raw capacity、semantic payload 与 owner attribution}
+
+从实验设计看，很多工作会把“可支持多少 bit”与“可支持多少用户”混在一起讨论，但这其实对应三类不同任务。第一类是 \textbf{raw capacity benchmark}：给定固定长度的逻辑比特串，直接考察在查询预算 $n$ 增加时 BER 与 payload success 如何变化，这一实验回答的是“信道本身最多能稳定承载多少比特”。第二类是 \textbf{semantic payload benchmark}：把逻辑比特进一步组织为
+\[
+\text{ownerID}\ \|\ \text{version}\ \|\ \text{textHash}\ \|\ \text{CRC},
+\]
+或进一步扩展到直接文本恢复，这一实验回答的是“是否能恢复具有版权语义的结构化信息”。第三类才是 \textbf{owner attribution benchmark}：在给定候选用户池时，嫌疑模型是否会被正确归属到真实 owner，同时在开放集条件下不把非目标模型误判为已注册用户。这三类实验的输入、输出与评价指标都不同，因此必须分别报告，而不能把它们都统称为“容量”。
+
+更具体地说，本文统一实验套件把模型级 payload 恢复设计为四维扫描：
+\begin{enumerate}[leftmargin=2em]
+\item logical bits：$64/128/256/512$；
+\item query budget：$10/20/50/100/200/500$；
+\item ECC 与 witness group size：用于区分模型级主解码和单图 witness 解码；
+\item payload type：raw、registry、text 三种。
+\end{enumerate}
+与此同时，owner attribution 则单独报告 closed-set top-1 / top-$k$ 准确率、margin-to-second-best，以及 open-set FPR。这样的协议设计有两个好处。第一，它把“高比特恢复”和“大用户池归属”这两个不同概念拆开，避免概念偷换。第二，它使本文能够在与 Tree-Ring、ROBIN、SERUM、ZoDiac 等方法比较时，明确指出各自到底是在图像级 payload、模型级统计、还是 owner attribution 这一条任务轴线上进行比较，从而使 SOTA 叙事更严谨。
+
+\subsection{单图 witness 解码为什么只能作为次级增强线}
+
+如果只看一张图像，则每个标量信道只有一个观测值，内容噪声不会被样本平均掉，因此误码率必然高于模型级多图解码。为了让单图也能尽量恢复一些信息，可以采用一个更保守的 witness 设计：对每一逻辑比特分配多个正交子载体，形成 group
+\begin{equation}
+\mathcal{G}_k=\{\vw_{k,1},\vw_{k,2},\dots,\vw_{k,g}\}.
+\end{equation}
+单图解码时对同组载体的投影做投票或局部软聚合：
+\begin{equation}
+\tilde{y}_k=\frac{1}{g}\sum_{j=1}^{g}
+\langle \EE(\xx)-\bm{\mu}_{\text{clean}},\vw_{k,j}\rangle,
+\qquad
+\hat{b}_k=\mathbb{I}[\tilde{y}_k>0].
+\end{equation}
+然后再用重复码和 CRC 做一次低码率恢复。由于这一模式只依赖单张图像，因此它只能作为“快速检查”或“见证通道”，不能宣称与模型级黑盒多图解码具有相同鲁棒性。这也是为什么在论文叙事中必须把两类解码明确区分：\textbf{模型级 aggregate decode 是主结论，单图 witness decode 只是增强模式。}
+
+\subsection{多用户：正交载体天然适合归属}
+
+对于多用户归属，只需给每个用户分配一条随机单位载体，再用 Gram--Schmidt 做正交化即可。高维空间中随机向量本就近似正交，进一步正交化后，相互干扰几乎为零。因此，对嫌疑模型输出同时计算所有用户载体的分数，取最大者即可归属。你的实验中从 3 用户到 $10^6$ 用户都能保持 100\% 准确率，正是这一机制的直接结果。进一步地，多比特 payload 与多用户归属并不冲突：一个自然设计是把“用户级归属载体”与“payload 级子载体”分开索引管理，使 owner attribution 与 payload decode 在同一高维正交载体库中共存。
+
+如果是多阶段供应链归属，则可把多条载体加和形成累计载体
+\begin{equation}
+\vw_{\text{cumul}}=\frac{\vw_1+\vw_2+\cdots+\vw_d}
+{\|\vw_1+\vw_2+\cdots+\vw_d\|},
+\end{equation}
+并把有效强度同步放大为
+\begin{equation}
+\delta_{\text{eff}}=\delta\cdot
+\|\vw_1+\vw_2+\cdots+\vw_d\|.
+\end{equation}
+这样每个历史载体都能在最终模型中以同等强度被检测到。
+
+\section{第七步：安全性到底建立在什么之上}
+
+\subsection{安全核心不是“算法保密”，而是“载体保密”}
+
+本文方案遵循的不是 obscurity 安全，而是密钥安全。算法结构、损失形式、检测统计量乃至 VAE 编码器都可以被攻击者知道；真正不能泄露的是秘密载体 $\vw$。这是因为：
+\begin{enumerate}[leftmargin=2em]
+\item 如果知道 $\vw$，攻击者就能直接沿最敏感方向最小化检测分数，白盒去水印很容易成功；
+\item 如果不知道 $\vw$，攻击者只能在高维空间中做盲优化，大部分扰动能量都浪费在与 $\vw$ 正交的方向上。
+\end{enumerate}
+
+\subsection{为什么 key-aware 与 key-blind 会有如此大差距}
+
+假设攻击者施加的总扰动能量固定。若知道 $\vw$，他可以把绝大多数能量都投到 $\vw$ 这一维上；若不知道 $\vw$，只能把能量扩散到 16384 维空间。平均而言，真正投影到 $\vw$ 上的能量只占极小一部分。因此，key-blind 攻击即便导致一定感知失真，也未必真正削弱检测分数。
+
+\section{一句话总结整条推导链}
+
+本文方法可以用下面一句话概括：
+
+\begin{quote}
+\textbf{为了让黑盒检测成立，我们反推出最终生成潜变量必须沿秘密方向产生稳定偏移；为了让这种偏移在采样链中持续存在，我们进一步反推出每一步噪声预测都必须带有同一个常数偏置；为了让模型真正学会这个偏置，我们把训练目标改成 $\bm{\epsilon}-\delta\vw$ 并显式增加偏置参数 $\bw$；于是该偏置通过 DDIM 多步采样不断累积，最终在所有未来输出中留下同方向、可统计聚合的公共痕迹，这就是扩散模型中的放射性。}
+\end{quote}
+
+\section{与代码实现的对应关系}
+
+为便于后续写论文、答辩或继续改代码，最后给出“理论步骤---代码模块”的对应关系：
+\begin{enumerate}[leftmargin=2em]
+\item \textbf{训练期 MNT 与 WBI}：\texttt{radioactive/train/finetune.py}。\\
+关键逻辑是：若启用 MNT，则训练目标设为 \texttt{noise - delta * v\_w}；若启用 WBI，则损失为 \texttt{MSE(noise\_pred + wm\_bias, target)}；推理时在每个 DDIM 步对 \texttt{eps\_cfg} 加上 \texttt{wm\_bias}。
+\item \textbf{黑盒统计检测与 bit 提取}：\texttt{radioactive/core/radioactivity\_detector.py}。\\
+关键逻辑是：计算潜空间投影分数、执行 Welch $t$ 检验、计算 AUC 和 TPR@FPR，以及在多载体场景下逐比特解码并统计 bit accuracy。
+\item \textbf{多用户与供应链归属}：\texttt{radioactive/core/lineage\_tracker.py}。\\
+关键逻辑是：生成正交载体、构造累计载体、为多阶段归属放大有效 $\delta$，并对每条载体分别执行检测。
+\item \textbf{为什么纯数据扰动不够}：\texttt{radioactive/theory/impossibility.py}。\\
+这里给出了纯数据水印在高维潜空间和低秩微调下受限的理论解释，以及 MNT 如何绕开这一瓶颈。
+\end{enumerate}
+
+\section{结语}
+
+如果只把本文方法理解成“在扩散模型上加水印”，就会看不出它的真正价值。它真正解决的问题是：如何把一个原本只存在于训练数据中的秘密方向，经过下游微调，转化成嫌疑模型未来所有输出中的稳定统计偏移；又如何在完全黑盒的条件下，把这个微弱偏移重新提取出来，形成训练来源证明。谱载体优化解决的是“往哪个方向写”；MNT 解决的是“如何让训练目标主动吸收这个方向”；WBI 解决的是“模型靠什么参数稳定存储这个常数偏移”；DDIM 多步采样解决的是“为什么这个偏移会在输出端累计放大”；Welch 检验解决的是“如何在黑盒条件下把这个公共偏移从内容噪声中统计分离出来”。这几部分缺一不可，合在一起，才形成了一个真正意义上的扩散模型放射性追踪系统。
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

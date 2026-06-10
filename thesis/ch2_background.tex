@@ -1,0 +1,120 @@
+% =================================================================
+%  第 2 章 相关工作与背景
+% =================================================================
+\chapter{相关工作与基础知识}
+\label{chap:bg}
+
+本章简要回顾本文涉及的三个基础知识：潜扩散模型 (LDM) 的架构与训练目标、LoRA 微调技术及其结构性局限、扩散水印与放射性数据追踪的代表性方法。最后给出本工作在已有研究中的定位。
+
+\section{潜扩散模型与 LoRA 微调}
+\label{sec:bg-ldm}
+
+\subsection{潜扩散模型}
+潜扩散模型先由 VAE 编码器 $\EE$ 把图像 $\xx\in\R^{3\times512\times512}$ 映射到潜空间 $\zz=\EE(\xx)\in\R^{4\times64\times64}$，然后在潜空间训练去噪 UNet $\bm\epsilon_\theta$。前向过程把噪声逐步加到 $\zz$ 上：
+\begin{equation}
+\zz_t = \sqrt{\bar\alpha_t}\,\zz_0+\sqrt{1-\bar\alpha_t}\,\bm\epsilon,\quad \bm\epsilon\sim\mathcal{N}(\bm 0,\bm I).
+\label{eq:forward}
+\end{equation}
+其中 $\{\bar\alpha_t\}_{t=1}^{T}$ 是预设的累积噪声调度。反向去噪学习逼近 $\bm\epsilon$，训练目标为
+\begin{equation}
+\loss_{\mathrm{LDM}}(\theta)=\E_{\xx,\bm\epsilon,t,\bm c}\bigl\|\bm\epsilon_\theta(\zz_t,t,\bm c)-\bm\epsilon\bigr\|_2^2,
+\label{eq:ldm}
+\end{equation}
+其中 $\bm c$ 是文本条件嵌入。生成阶段从纯噪声反向采样得到 $\hat{\bm{z}}_0$，再由解码器 $\DD$ 还原 $\hat{\bm{x}}=\DD(\hat{\bm{z}}_0)$。
+
+需要重点强调的是，在 Stable Diffusion v1-x 中潜空间维度为 $4\!\times\!64\!\times\!64=16\,384$，远高于实际可用的"放射性方向数"。这给后文多用户归属的高维近似正交估计提供了充足的几何空间——经 Gram--Schmidt 正交化最多可容纳 16384 个严格正交方向，远超现实用户数。
+
+\subsection{LoRA 微调}
+全参数微调扩散模型对显存与样本量都有较高要求。下游用户大多采用低秩适配（LoRA）来微调。LoRA 把每个被微调的线性层 $W\in\R^{m\times n}$ 上的更新约束在低秩子空间：
+\begin{equation}
+\Delta W = \alpha\,B A,\quad A\in\R^{r\times n},\ B\in\R^{m\times r},\ r\ll\min(m,n).
+\label{eq:lora}
+\end{equation}
+其中 $r=4$ 或 $8$ 为常见秩选择，$\alpha$ 是缩放常数。LoRA 把可训练参数量从原始数十亿压缩到数百万，显著降低显存与训练时间。
+
+\subsection{LoRA 的结构性局限}
+本文的关键观察是：LoRA 适配器是\emph{乘性}结构，对任意输入 $h$ 都有 $\Delta W h = \alpha B(Ah)$。当 $h=\bm 0$ 或 $h$ 与 $\mathrm{row}(A)$ 垂直时 $\Delta W h = \bm 0$。这意味着 LoRA 在结构上无法表达\emph{独立于输入}的常数偏移项；如果我们希望模型预测对所有输入都偏移 $\delta\vw$，LoRA 不能直接做到，至多在“与输入相关”的子空间中做近似模仿，且代价是 LoRA 容量被消耗。这是后文 WBI（水印偏置注入）设计的直接动机：必须额外引入与输入无关的常数偏置 $\bw$ 来弥补 LoRA 的结构缺陷。
+
+\section{扩散模型水印与放射性数据追踪}
+\label{sec:bg-wm}
+
+\subsection{图像级扩散水印}
+这一类方法把信号注入到具体生成图像中。Tree-Ring 把树形结构嵌入到初始噪声的频域，使生成图保留可识别的频域模板；StableSignature 在 VAE 解码器后接一个轻量解码模块，把比特串编码到生成图的低频残差；SERUM、ZoDiac、Gaussian-Shading 在生成端注入扰动以使图像在被转发或编辑后仍可被检测。共同特征是水印作用在“某一次生成”的输出上：当生成图被重新作为训练数据训练新模型并采样时，水印不会自然出现。
+
+我们在第 \ref{sec:exp-baseline} 节会用统一协议重新评估这一族方法在 LoRA 微调威胁下的性能。所有方法在 LoRA 微调后 AUC 都退化到 0.5 附近，本质等于随机猜测——这正是 Dubinski 等 2025 年负面结论的实测验证。
+
+\subsection{放射性数据追踪}
+Sablayrolles 等在 ICML 2020 提出，对图像加沿秘密方向 $\vw$ 的扰动，分类器训练时会沿同一方向产生统计偏移，由此可在仅黑盒查询条件下做溯源。这一思想在分类器上得到广泛验证，但在扩散模型上的延伸受限于两个问题：(i) 直接扰动 $\zz$ 后再解码会引入 VAE 重建误差 $\xi(\xx)=\DD(\EE(\xx))-\xx$，使水印图 PSNR 显著退化；(ii) 假设所有训练样本均带有水印，与现实场景不符。此外，已有放射性追踪工作几乎都把检测看作均值检测，未利用稀疏证据。
+
+\subsection{被动取证 (Dataset Inference / Model Auditing)}
+\label{subsec:bg-di}
+与"主动放射性"路线正交的另一条路线是被动取证，代表工作是 Maini 等 ICLR 2021 的 Dataset Inference (DI)。其核心观察是：训练过的样本与未训练过的样本在分类器决策边界附近距离分布上有差异，可由此构造假设检验得到 $p$-value。它不需要修改训练数据，但要求审计员持有完整 $D_{\mathrm{train}}$ 与若干替代模型用以训练所有权测试器；DWBench 同期数据集水印调研报告将其列为与水印方法对照的"被动" baseline。被动取证在分类任务上有强表现，但其"决策边界距离"在扩散生成模型中需重新派生（生成模型没有显式分类边界），且 LoRA 微调本身改写决策边界使被动痕迹更易被洗掉。本工作选择主动路线，原因是：在文生图扩散模型 LoRA 微调威胁下，主动写一个能与扩散损失梯度对齐的载体 $\vw$ 能给出更稳定的统计偏移，第 \ref{sec:exp-baseline} 节的协议对齐对比从实证侧支持这一选择。
+
+\subsection{CDI 与本工作的关系}
+\label{subsec:bg-cdi}
+Dubinski 等 CVPR 2025 年提出的 \emph{Copyrighted Data Identification (CDI)} 是被动路线的最新代表。CDI 用 4 个 MIA 特征（Denoising Loss、SecMI、PIA、PIAN）加 3 个新设计特征（Gradient Masking、Multiple Loss、Noise Optimization）训练一个 logistic 评分模型，并以 Welch 双样本 t-test 给出 $p<0.01$ 的统计声明。其威胁模型是\emph{被仲裁员（trusted arbitrator）调用的取证工具}，要求灰盒访问（noise prediction）或白盒访问，并要求数据所有者持有 70 张以上同分布的未公开 holdout 集 $U$ 用于建立 null 分布。在他们的实验里，$U$-ViT512 训练于 ImageNet 上时需要 2000+ 张样本才能给出 $p<0.01$ 的拒绝。
+
+本工作与 CDI 在威胁模型与统计声明上互补而非竞争：(i) 本工作是\emph{主动}路线，要求数据所有者在数据发布前完成水印注入，但只需\emph{严格黑盒}访问；CDI 是\emph{被动}路线，不修改数据但需要灰盒/白盒访问与 holdout $U$。(ii) 本工作以\emph{开放世界空模型分布} $\Theta_0$ 替代 CDI 的 holdout $U$，这意味着数据所有者无需保留未公开同分布样本即可发起审计——只需向公开渠道发布水印数据，由审计员从公开 vanilla SD/clean LoRA 池子中抽取负面源即可。(iii) 在统计声明层面本工作与 CDI 收敛：均使用 Welch 双样本 t-test 与 $p<0.01$ 显著阈值，本工作的 TPR@1\%FPR 校准对应 CDI 的"法律证据级置信"目标。第 \ref{sec:exp-cdi} 节给出 CDI 在本工作 LoRA 微调威胁模型下的直接复现作为 passive 基线对照。
+
+\subsection{近期最相关工作}
+HMARK（arXiv 2512.00094, 2026）是与本文最近的工作，它把多比特水印写入 UNet 中间语义潜空间 (h-space)，思想与放射性追踪一致，但官方代码尚未发布；TRACE（arXiv 2510.02962, 2026）把熵门控检测器引入大语言模型数据溯源；SEAL（ICLR 2026）针对 LoRA 适配器本身做白盒护照水印。DWBench (Ren et al. 2026) 是与本文同期的扩散数据集水印基准，规范化了 25 种方法的评测协议并报告了在低水印率与多用户场景下的普遍退化（详见第 \ref{sec:bg-bench} 节）。本文继承放射性追踪的本质思想，并在残差注入、部分盗用、稀疏检测三个维度上给出关键改进，同时将评测协议向 DWBench 收敛。
+
+\subsection{扩散水印的设计三角}
+任何扩散水印方案都面临“不可感知性／检测强度／鲁棒性”三角约束。第一性原理上：扰动越强检测越强但图像越坏；攻击越强（含 LoRA 微调）或水印率越低则检测越难。本文的最优策略是把不可感知性当作硬约束（PSNR$\geq$35\,dB、LPIPS$\leq$0.01、语义不变），然后用更可学习的载体方向（谱载体）、更强的训练吸收（MNT/WBI）、更正确的统计检测（稀疏混合 + 跨试验校准 + 对角白化）来突破检测瓶颈，而不是无限制地拉大 $\beta$.
+
+\section{常用基准与评测指标}
+\label{sec:bg-bench}
+
+\subsection{DWBench (Ren et al. 2026)}
+DWBench 是与本文同期发表的扩散数据集水印基准 [arXiv:2602.13541]，规定了 $D\to D^\star\to\text{train/fine-tune}\to\text{verify}$ 的统一流水线，含 25 个候选水印方法、6 个数据集、6 个模型架构。其按"注入"与"验证"两个维度的二级分类（注入：model-based vs model-free；验证：model-behavior vs model-message）为跨方法比较提供统一术语。DWBench 引入两个标准化指标：sample significance（统一为 TPR@5\%FPR）与 verification success rate (VSR)。其文生图实验（Table 8）给出一个对本工作直接相关的关键观察：所考察生成式水印方法在 WikiArt 与 CelebA 上 WR$\leq$0.02 时 VSR 普遍降至 0；多用户场景（RQ4）大多数方法要么 FPR 失控、要么随用户数增长性能崩塌——这两条恰是本工作所填补的缺口。本文完整对齐 DWBench 的文生图数据集审计协议并向其指标命名收敛（sample significance、VSR），同时扩展其低水印率、部分盗用、稀疏检测三个维度；本文不声称覆盖整个 DWBench 全部任务和方法，分类任务不在主线。在我们的 DWBench 4 象限分类中，Residual\,LSR 属于 \emph{Model-Based + Model-Behavior} 这一格，与 DWBench 中的 RadioActive、AdvWM、GenWM 同列。
+
+\subsection{FineTune-WBench}
+评估水印训练集在被典型清洗操作（JPEG、噪声、模糊、单/多轮 VAE 重建）后是否仍可被检测。本文使用其完整 8 攻击集合：JPEG-50/75、Noise-0.02/0.05、Blur-2/5、VAE 单轮、VAE 双轮。
+
+\subsection{WAVES}
+WAVES 由 26 类、19 攻击族、约 60 攻击变体构成，原本针对单图水印鲁棒性。我们把它迁移成训练数据溯源版本：先用 WAVES 攻击 watermarked 训练集，再用其训练 LoRA 适配器，再做检测。第 \ref{sec:exp-robust} 节给出本工作覆盖的 19 攻击族结果。
+
+\subsection{评测指标}
+我们使用以下指标：
+\begin{itemize}
+\item \textbf{AUC}：检测器输出与“是否标记”二值标签的 ROC 下面积，刻画整体可分性。
+\item \textbf{TPR@1\%FPR、TPR@5\%FPR}：严格 FPR 控制下的真阳性率，最贴近实际部署。我们把 sample significance 明确写为 TPR@5\%FPR。
+\item \textbf{VSR (Verification Success Rate)}：在多个随机种子重复实验中检测器声明 $\theta^\star=\theta^\star$ 的频率。我们对关键设置至少 5 次重复以提供置信区间。
+\item \textbf{$t$ 统计量与 $p$ 值}：在 normal approx 下两样本 $t$ 检验的统计量与 $p$ 值；$t\geq 5$ 通常视为强证据，本工作多数 cell 的 $t\geq 11$。
+\item \textbf{水印图质量}：PSNR、LPIPS、SSIM 三个指标共同表征不可感知性硬约束。
+\item \textbf{命中概率}：$\Pr[n_{wm}\geq k]$ 由二项分布 $\mathrm{Binom}(n_{ft},\rho)$ 直接给出，$k=1$ 时是“至少有一张水印进入训练集”的概率，是检测的必要前提。
+\end{itemize}
+
+\section{已有方法的逐项分析}
+\label{sec:bg-prior-detail}
+
+为了让方法对比的差异化更清晰，我们逐项分析六种代表性主流方法在 LoRA 微调威胁模型下的失效原因。
+
+\textbf{Tree-Ring}\quad 在初始噪声 $\zz_T$ 上嵌入树形频域模板，要求验证时\emph{重新跑前向 DDIM 反演}回到 $\zz_T$ 比对模板。在数据集审计场景下，下游 LoRA 微调后的模型生成图\emph{并非来自原模板对应的 $\zz_T$}，故 DDIM 反演得到的初始噪声与原模板毫无关联，AUC 退化到约 0.64.
+
+\textbf{StableSignature / SERUM}\quad 把比特串编码到生成图的低频残差或 VAE 解码后的浅层特征。LoRA 微调让模型学到的是“训练数据分布”而非“某次具体生成的输出像素细节”，因此一旦下游模型从新初始噪声生成图像，残差完全不复存在，AUC 接近 0.5.
+
+\textbf{SleeperMark}\quad 通过对训练数据加触发器后再训练让模型学会“在特定 prompt 下输出含水印图”。在我们的协议中审计员不知道 trigger prompt，只能用通用文本提示，故 trigger 永不被激活，AUC 仅 0.50.
+
+\textbf{FT-Shield}\quad 设计在分类器/CLIP 嵌入上的扰动，原意是让模型学不会某些类别。在扩散数据集审计场景下，扰动方向与扩散损失梯度无关，故 LoRA 微调过程中扰动无法被吸收，AUC 仅 0.44.
+
+\textbf{DIAGNOSIS}\quad 在 CLIP 嵌入空间用 WaNet 风格扭曲触发分类器响应。同样在通用扩散生成场景下扭曲信号未被传递到生成图，AUC 0.46。
+
+\textbf{HMARK}\quad 把多比特水印写入 UNet 中间层 h-space 的潜空间扰动，思想最接近本工作。但 HMARK 没有显式偏置 $\bw$ 来吸收常数偏移、也没有稀疏检测器来对抗低水印率，因此其官方代码尚未发布的同时我们的协议对齐适配器实现得到 AUC 0.59，与本工作 0.96 仍有显著差距。
+
+把六者放在一起看：图像级方法的根本问题是“水印作用在某次生成的输出上”，而 LoRA 微调改变的是模型本身。这一根本错位决定了在数据集审计场景下，图像级方法的检测能力依赖于“被水印的具体生成图像出现在审计输入中”这一前提；该前提在我们的评估协议下不成立，因此图像级方法的检测能力相对单图水印场景显著退化，且这种退化与水印能量大小、攻击鲁棒性等因素的关联较弱。
+
+\section{本工作的研究定位}
+\label{sec:bg-position}
+
+把数据集溯源相关研究分为三条技术路线，本文相对它们的定位如下：
+
+\begin{itemize}
+\item 与\textbf{图像级水印}（Tree-Ring、StableSignature、SERUM 等）相比：本工作信号位置在 VAE 潜空间方向 $\vw$ 与模型偏置 $\bw$ 上，能穿过 LoRA 微调；图像级方法因信号绑定于"某次具体生成的输出"，无法承担数据集审计任务（缺陷 G）。
+\item 与\textbf{放射性数据追踪}（Sablayrolles 2020、Meintz 等扩散延伸、HMARK）相比：本工作把水印率 $\rho<1$ 当作一等公民，把检测端从样本均值升级到稀疏混合 + 跨试验 null + 对角白化，并以闭式公式 $\bw^\ast=-\rho\delta\vw+\mathcal{O}(\|\Delta\theta\|^2)$ 把参数空间偏移定量化。这针对的是放射性追踪族自身的工程缺陷 D1--D4。
+\item 与\textbf{被动取证 / Dataset Inference}（Maini 2021）相比：本工作主动写信号、不要求审计员持有完整 $D_{\mathrm{train}}$；被动取证不修改数据但其"决策边界距离"在扩散生成模型上需重新派生，且 LoRA 微调本身改写决策边界使被动痕迹更易被洗掉。两条路线正交，本工作选主动路线。
+\item 在评测上向 DWBench 文生图协议与 sample-significance / VSR 指标体系收敛，并补足开放世界 FPR 校准；FineTune-WBench 与 WAVES 提供攻击鲁棒性维度。
+\item 在理论上给出参数空间的闭式偏置公式与渐近功效界，把放射性追踪从经验方法推进到具备渐近闭式预测的方法。
+\end{itemize}
+
+综上，本工作给出据我们调研所及首个同时具备"端到端流程、覆盖低水印率边界、与 DWBench 协议对齐、开放世界 FPR 校准、协议对齐基线对比"五项特性的扩散模型训练数据溯源框架。我们\emph{不}主张在所有可能的评测维度上达到绝对意义的最强。

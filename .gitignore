@@ -1,0 +1,80 @@
+# ============================================================
+# Python
+# ============================================================
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# ============================================================
+# Large model weights & checkpoints (download separately)
+# ============================================================
+model/
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.onnx
+
+# ============================================================
+# Datasets (COCO; see README §2.2 for download instructions)
+# ============================================================
+data/
+annotations/
+
+# ============================================================
+# Experiment outputs & logs
+# ============================================================
+results/
+logs/
+*.log
+
+# ============================================================
+# Archives
+# ============================================================
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+
+# ============================================================
+# Heavy / non-essential binaries
+# ============================================================
+# 50 MB slide deck
+watermark.pptx
+# thesis working copies & backups (the final .docx lives in thesis最终/)
+thesis/*.docx
+thesis/*.doc
+thesis/media_docx/
+thesis/文献翻译/
+# third-party reference papers (PDF copies)
+thesis/treering.pdf
+thesis/*.pdf
+paper/references/*.pdf
+# thesis backup snapshots
+thesis最终/*before_*.docx
+# third-party papers converted to tex/txt (working notes)
+/DWBench-pdf2tex.com.tex
+/DWBench.txt
+/Waves-pdf2tex.com.tex
+/Waves.txt
+/finetune WBench-pdf2tex.com.tex
+/finetune WBench.txt
+# personal working notes
+doc/
+
+# disabled nested git dir (vendored baselines)
+.git.bak/
+*.git.bak
+
+# ============================================================
+# OS / editor
+# ============================================================
+.DS_Store
+.idea/
+.vscode/

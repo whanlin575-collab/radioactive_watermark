@@ -1,0 +1,221 @@
+% =================================================================
+%  第 4 章 方法
+% =================================================================
+\chapter{Residual\,LSR 训练数据溯源框架}
+\label{chap:method}
+
+\section{框架总览}
+\label{sec:method-overview}
+
+Residual\,LSR 由\emph{注入侧}与\emph{检测侧}两部分构成。注入侧把秘密载体 $\vw$ 通过残差保留映射写入水印数据集 $D^\star$；下游 LoRA 微调阶段通过修正噪声目标 (MNT) 与水印偏置注入 (WBI) 把载体吸收进模型权重；检测侧从生成图回到潜空间，用稀疏混合检测器与跨试验空模型校准给出 FPR 受控的判决。整体流水线如图~\ref{fig:pipeline}所示。
+
+设计的指导原则是“不可感知性与语义保真作为硬约束、检测强度与鲁棒性在约束下最大化”。换言之，我们不靠把 $\beta$ 拉大来赢，而靠更可学习的载体方向、更强的训练吸收与更正确的统计检测来赢。这一原则也是本工作与传统“加大水印能量”路线的根本分歧：在约束下任何能量增加都会破坏不可感知性，因此提升必须来自机制创新，而非数值调大。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fig01_pipeline_overview.pdf}
+\caption{Residual\,LSR 训练数据溯源框架总览。原始图像经 $\EE$ 编码到潜空间后加载体 $\beta\vw$，残差注入只把 $\DD(\zz+\beta\vw)-\DD(\zz)$ 写回原图，再发布。下游 LoRA 微调被 MNT 与 WBI 引导主动吸收载体，黑盒查询经 $\EE$ 投影到 $\vw$ 上得到稀疏证据；跨试验空模型校准给出 FPR 受控的最终判决。}
+\label{fig:pipeline}
+\end{figure}
+
+\section{残差保留注入}
+\label{sec:method-residual}
+
+\subsection{设计动机}
+直接把扰动加在像素空间会改变所有未受控的细节，无法满足 PSNR 与 LPIPS 的硬约束；直接把图像替换为 $\DD(\zz+\beta\vw)$ 又会引入 VAE 重建误差 $\xi(\xx)\!\triangleq\!\DD(\EE(\xx))-\xx$，这一误差在 CelebA、WikiArt 上 PSNR 仅 24--29\,dB，使得水印图被人眼直接区分。我们的关键观察是：水印的目的是“让模型在训练时学到 $\vw$ 的方向”，并不要求把整张重建图都换掉，只需要把 $\vw$ 引起的解码差值叠加到原图上即可。基于这一观察，我们提出残差保留映射：
+\begin{equation}
+\xx^\star = \xx + \DD(\zz+\beta\vw)-\DD(\zz),\qquad \zz=\EE(\xx).
+\label{eq:residual}
+\end{equation}
+
+\subsection{保真性分析}
+当 $\beta$ 较小时残差近似线性，
+\begin{equation}
+\DD(\zz+\beta\vw)-\DD(\zz)=\beta\,J_\DD(\zz)\,\vw+\mathcal{O}(\beta^2),
+\label{eq:residual-taylor}
+\end{equation}
+其中 $J_\DD$ 是解码器在 $\zz$ 处的雅可比矩阵。因此 $\xx^\star-\xx$ 的全部能量集中在 $J_\DD(\zz)\vw$ 这一像素级方向上，且能量正比于 $\beta$。这说明：(i) 水印图在所有 $J_\DD(\zz)\vw$ 之外的像素维度上严格等于原图，原图的细节被原样保留；(ii) 通过控制 $\beta$ 即可控制水印能量；(iii) 与直接替换不同，残差注入不引入 VAE 解码误差 $\xi(\xx)$，这是 PSNR 提升 12--14\,dB 的根本原因。
+
+\subsection{载体形式}
+载体是水印能否被模型吸收的决定性变量。我们把载体设计成扩散损失对潜空间最敏感的方向，使得 LoRA 微调时这一方向天然出现在梯度中。具体地，我们计算时间加权梯度协方差矩阵
+\begin{equation}
+\Sigma_t=\E_{t,\bm\epsilon,\xx}\bigl[w(t)\,\nabla_{\zz}\loss_{\mathrm{LDM}}\,(\nabla_{\zz}\loss_{\mathrm{LDM}})^\top\bigr],\qquad w(t)=\left(\frac{\bar\alpha_t}{1-\bar\alpha_t}\right)^{1/2},
+\label{eq:carrier-cov}
+\end{equation}
+其中 $w(t)$ 强调高 $\bar\alpha_t$（即低噪声）时间段，因为这一段对潜空间结构信息最敏感。求 $\Sigma_t$ 的主特征向量得谱载体 $\vw_{spec}$。多比特扩展把载体写为 $\vw_{multi}=\sum_{m=1}^{M}b_m\vw_m$，其中 $\{\vw_m\}$ 是 $\Sigma_t$ 的 top-$M$ 特征向量、$b_m\in\{\pm 1\}$ 是 $M$ 位密钥。$M$ 较大时多比特码可以容纳数据集 ID 与用户 ID。
+
+\subsection{$\beta$ 的取值原则}
+$\beta$ 是不可感知性约束 C1 与检测能力之间的关键折中。我们以直接 AUC（即在 $\rho=1$ 完全部署下未做任何 LoRA 微调即测量水印图本身的可分性）与 PSNR 两个指标在二维坐标上做帕累托前沿扫描，发现 $\beta=3$ 在 CelebA / WikiArt / Pok\'emon 三数据集上同时通过 PSNR$\geq$35、LPIPS$\leq$0.01 双重门槛，并保持直接 AUC$\geq$0.92。$\beta=4$ 仅在 \texttt{residual\_multi\_masked\_sum} 配置下严格通过质量门槛（PSNR$=$35.013、LPIPS$=$0.0068、直接 AUC$=$1.0），作为低水印率强信号备份。$\beta>4$ 在 CelebA 上 PSNR 跌破 33\,dB，被否定。本文主审计选 $\beta=3$。
+
+\subsection{为什么取谱主方向}
+载体方向决定了水印能量在 LoRA 微调过程中被吸收的速率上限。定义“吸收效率” $\eta(\vw)=\E_t[\langle\vw,\bar{\bm g}_t\rangle^2]/\|\vw\|_2^2$，其中 $\bar{\bm g}_t$ 是水印样本在时间步 $t$ 的潜空间梯度均值。在固定 $\|\vw\|_2$ 的约束下最大化 $\eta(\vw)$ 等价于取 \eqref{eq:carrier-cov} 的主特征向量。换言之，谱载体是“在我们建模下扩散损失对 $\vw$ 方向最敏感的方向”，水印写在该方向上时 LoRA 拟合阻力最小、能量损失最少；它是该建模下的最优方向，但并非\emph{绝对意义下}的全局最优——若加入额外约束（如鲁棒性、信道编码），最优方向会改变。帕累托扫描（图 \ref{fig:quality}）显示，在相同 $\beta$ 下谱载体的直接 AUC 高于随机载体（如 $\beta=2$ 时 CelebA 上 0.980 vs 0.937），差距在低 $\beta$ 的质量约束场景下更为显著。
+
+\section{修正噪声目标与水印偏置注入}
+\label{sec:method-mnt-wbi}
+
+\subsection{LoRA 的结构性局限}
+我们首先指出 LoRA 不能表达\emph{独立于输入的}常数偏移这一关键观察。对任意被微调的线性层 $W$，LoRA 把更新约束在 $\Delta W=\alpha BA$。对输入 $h$，$\Delta W h=\alpha B(Ah)$。当 $h=\bm 0$ 或 $h\perp\mathrm{row}(A)$ 时 $\Delta W h=\bm 0$。也就是说 LoRA 引入的网络输出修正项必然依赖输入：它无法在“对所有输入恒等贡献同一常数”这种方式下表达偏移。如果我们希望模型预测在所有输入上都偏移 $\delta\vw$ 这一与输入无关的常数，LoRA 结构上不能直接给出，至多可在“与输入相关”的子空间近似模仿。这一观察是为什么直接修改训练目标 $\bm\epsilon\to\bm\epsilon-\delta\vw$ 不能让 LoRA 完全学到该常数偏移、必须额外引入显式偏置 $\bw$ 的根本原因。
+
+\subsection{修正噪声目标 (MNT)}
+我们把原本的扩散损失 \eqref{eq:ldm} 修改为：
+\begin{equation}
+\loss_{\mathrm{MNT}}(\theta,\bw)=\E_{\xx,\bm\epsilon,t,\bm c}\bigl\|\bm\epsilon_\theta(\zz_t,t,\bm c)+\bw-(\bm\epsilon-\delta\vw)\bigr\|_2^2.
+\label{eq:mnt}
+\end{equation}
+其中 $\delta>0$ 是水印强度系数，$\bw\in\R^{4\times64\times64}$ 是 UNet 输出维度上的可训练偏置，与 LoRA 适配器同时优化、单独保存。把 \eqref{eq:mnt} 展开
+\begin{equation}
+\loss_{\mathrm{MNT}}=\bigl\|(\bm\epsilon_\theta-\bm\epsilon)+(\bw+\delta\vw)\bigr\|_2^2,
+\end{equation}
+可见训练等价于让“LoRA 引入的预测残差”加上“偏置加目标偏移”整体趋于零。这正是我们希望的：LoRA 自然朝着\emph{与水印同调}的方向被微调，而 $\bw$ 弥补 LoRA 不能表达的常数偏移。
+
+\subsection{偏置闭式平衡解}
+我们简述结论的推导（严格陈述见第 \ref{sec:theory-balance} 节定理 \ref{thm:bw}）：对 \eqref{eq:mnt} 中的损失关于 $\bw$ 取期望梯度，水印样本贡献为 $2\,\E_{wm}[\bm\epsilon_\theta+\bw-\bm\epsilon+\delta\vw]$，干净样本对应 $\loss_{\mathrm{LDM}}$ 中关于 $\bw$ 的期望梯度为 $2\,\E_{cl}[\bm\epsilon_\theta+\bw-\bm\epsilon]$。在严格部分盗用协议下两类样本以频率 $\rho:1-\rho$ 出现，把合成期望梯度令零，并使用假设 \ref{ass:white}（$\E[\bm r_{cl}]=\bm 0$）与假设 \ref{ass:local}（$\E[\bm r_{wm}]=\mathcal{O}(\|\Delta\theta\|^2)$），整理得稳态点
+\begin{equation}
+\boxed{\,\bw^\ast=-\rho\,\delta\,\vw+\mathcal{O}(\|\Delta\theta\|^2)\,.}
+\label{eq:bw-balance}
+\end{equation}
+该闭式公式有两个直接含义：(i) 当水印率 $\rho$ 已估计时审计员可解析地预测出参数空间偏移的主项；(ii) 当 $\rho\to 0$ 时 $\bw^\ast$ 主项也趋零，单纯依赖 $\bw$ 引起的常数偏移的均值检测器失效，必须借助稀疏证据。这一关系是后文低水印率边界与稀疏检测器设计的理论基础；公式中 $\mathcal{O}(\|\Delta\theta\|^2)$ 残余项不可忽略地依赖具体训练条件，第 \ref{chap:theory} 章对其量级做明确说明。
+
+\subsection{加权耦合}
+\eqref{eq:bw-balance} 揭示了一个工程上的问题：在低水印率下水印样本对损失的贡献本身只有 $\rho$ 这么小，干净样本的“稀释”使训练几乎学不到 $\bw^\ast$。我们对水印样本损失乘以权重 $w_{wm}=1/\rho$（inverse-WR weighting），让水印梯度与干净梯度在期望上同阶；但这只能补偿\emph{梯度幅值}，不能改变 \eqref{eq:bw-balance} 的平衡解。也就是说加权耦合让训练\emph{更快地收敛}到平衡解，但平衡解本身仍是 $-\rho\delta\vw$。
+
+\subsection{稀疏感知吸收损失}
+当 $\rho$ 极小时，仅靠 \eqref{eq:bw-balance} 的常数偏移已不足以撑起检测；我们希望让 LoRA 在干净样本上\emph{主动避免}沿 $\vw$ 方向产生反向泄漏。具体地，引入投影惩罚
+\begin{equation}
+\loss_{\mathrm{leak}}=\lambda_{\mathrm{leak}}\,\E_{\xx\in D^\star_{cl}}\bigl\|\Pi_{\vw}\bigl(\bm\epsilon_\theta-\bm\epsilon\bigr)\bigr\|_2^2,
+\label{eq:leak}
+\end{equation}
+其中 $\Pi_{\vw}=\vw\vw^\top/\|\vw\|_2^2$。重要的是 \eqref{eq:leak} 仅惩罚 LoRA（不含 $\bw$）在干净样本上沿 $\vw$ 方向的泄漏，避免与 \eqref{eq:bw-balance} 冲突。早期实现（v1）把惩罚加在 $\bm\epsilon_\theta+\bw-\bm\epsilon$ 上，结果使训练把 $\bw$ 拉回 $\bm 0$，与 MNT 的目的完全相反；修正后的 v2 损失只对 $\bm\epsilon_\theta-\bm\epsilon$ 做投影，仅约束 LoRA 不沿 $\vw$ 走、不约束 $\bw$ 的最优解。第 \ref{sec:exp-low-wr} 节实验给出 v1 vs v2 的直接对照，v2 在 WikiArt $n_{ft}\!=\!2000,\rho\!=\!0.05$ 下把稀疏 AUC 由 0.95 提升到 0.99。
+
+\subsection{合成损失}
+完整的 LoRA 微调损失为
+\begin{equation}
+\loss(\theta,\bw)=\E\bigl[\mathbb{1}_{wm}\cdot w_{wm}\bigr]\cdot\loss_{\mathrm{MNT}}+\E\bigl[\mathbb{1}_{cl}\bigr]\cdot\loss_{\mathrm{LDM}}+\loss_{\mathrm{leak}},
+\label{eq:total-loss}
+\end{equation}
+其中 $\mathbb{1}_{wm}/\mathbb{1}_{cl}$ 是水印/干净样本指示函数。算法 \ref{alg:fit} 给出训练流程的伪代码。
+
+\begin{algorithm}[H]
+\caption{Residual\,LSR 注入侧训练（部分盗用模式）}
+\label{alg:fit}
+\begin{algorithmic}
+\REQUIRE 水印数据集 $D^\star=D^\star_{wm}\cup D^\star_{cl}$，载体 $\vw$，强度 $\delta$，权重 $w_{wm}=1/\rho$，泄漏系数 $\lambda_{\mathrm{leak}}$，训练步数 $T$
+\STATE 初始化 LoRA 适配器 $\Delta\theta$，初始化 $\bw\leftarrow\bm 0$
+\FOR{$t=1$ \TO $T$}
+  \STATE 抽样 $(\xx,\bm c)\sim D^\star$，时间步 $t\sim\mathcal{U}\{1,\dots,T_{\mathrm{noise}}\}$，噪声 $\bm\epsilon\sim\mathcal{N}(\bm 0,\bm I)$
+  \STATE $\zz_t\leftarrow\sqrt{\bar\alpha_t}\EE(\xx)+\sqrt{1-\bar\alpha_t}\bm\epsilon$
+  \STATE $\hat{\bm\epsilon}\leftarrow\bm\epsilon_{\theta_0+\Delta\theta}(\zz_t,t,\bm c)+\bw$
+  \IF{$\xx\in D^\star_{wm}$}
+    \STATE $\loss\leftarrow w_{wm}\,\|\hat{\bm\epsilon}-(\bm\epsilon-\delta\vw)\|_2^2$
+  \ELSE
+    \STATE $\loss\leftarrow\|\hat{\bm\epsilon}-\bm\epsilon\|_2^2+\lambda_{\mathrm{leak}}\,\|\Pi_{\vw}(\hat{\bm\epsilon}-\bw-\bm\epsilon)\|_2^2$
+  \ENDIF
+  \STATE 反向传播更新 $\Delta\theta$ 与 $\bw$
+\ENDFOR
+\RETURN $\Delta\theta,\bw$
+\end{algorithmic}
+\end{algorithm}
+
+\section{稀疏混合检测器}
+\label{sec:method-detector}
+
+\subsection{单图打分}
+审计员从生成图回到潜空间，按通道做空间投影：
+\begin{equation}
+\mathcal{S}(\hat{\bm{x}};\vw)=\bigl\langle\,\EE(\hat{\bm{x}}),\vw\,\bigr\rangle\Big/\|\vw\|_2.
+\label{eq:per-image-score}
+\end{equation}
+这一打分在 clean 模型上服从近似零均值分布，在 $\theta^\star$ 上若水印被吸收则正向偏移。需要强调的是：尽管 $\bw^\ast$ 是 UNet 输出维度上的偏置，$\bm\epsilon_\theta$ 与生成噪声相关，但通过 DDIM/DDPM 反向采样这一偏置最终会传播到 $\hat{\bm{z}}_0$ 上，使解码后图像的潜空间编码在 $\vw$ 方向上有持续偏移；这是把模型参数偏置“反演”到生成图的关键链条。
+
+\subsection{均值检测器及其失效域}
+最朴素聚合是 $T_{\mathrm{mean}}=\tfrac{1}{n_{query}}\sum_j\mathcal{S}_j$。在 $\rho=1$ 完整部署下 $\bw^\ast=-\delta\vw$，所有生成图都带有同一方向偏移，$T_{\mathrm{mean}}$ 显著正向；但在 $\rho\!\to\!0$ 时 $\bw^\ast\propto\rho\!\to\!0$，$T_{\mathrm{mean}}\!\to\!0$，无法区分。第 \ref{sec:exp-low-wr} 节给出 88 个 cell 的实测：均值检测器在 $\rho\leq 5\%$ 时 AUC 大多在 0.5--0.7 之间。
+
+\subsection{Top-$k$ 与混合检测器}
+我们把单图打分建模为两分量混合：
+\begin{equation}
+\mathcal{S}_j\sim\pi\,\mathcal{N}(\mu_+,\sigma^2)+(1-\pi)\,\mathcal{N}(0,\sigma^2),
+\label{eq:mixture}
+\end{equation}
+其中 $\pi$ 是“被水印影响的生成图”比例，期望与 $\rho$ 同阶但不必相等（生成端有自主选择性）。在该混合模型下：
+\begin{equation}
+T_{\text{top-}k}=\tfrac{1}{k}\sum_{j\in\mathrm{Top}_k}\mathcal{S}_j,\qquad T_{\mathrm{mix}}=\hat\pi\hat\mu_+,
+\label{eq:topk-mix}
+\end{equation}
+其中 $\hat\pi,\hat\mu_+$ 由 \eqref{eq:mixture} 的 EM 算法估计。Top-$k$ 与混合检测器都关注分布尾部，能在 $\pi$ 极小时维持有效信噪比。我们扫描 $k\in\{1,5,10,20\}$ 与混合两类检测器，并在每个 cell 上选 AUC 最佳作为头条数字。
+
+\subsection{对角 Mahalanobis 白化}
+不同生成图在 $\vw$ 方向上的 clean null 方差不一致（与 prompt 复杂度、采样种子相关）。我们用跨试验干净分布估计每张图打分的标准差 $\sigma_j$，并把单图打分修正为
+\begin{equation}
+\tilde{\mathcal{S}}_j=\mathcal{S}_j/\sigma_j,
+\label{eq:whiten}
+\end{equation}
+这等价于诊断角度的对角 Mahalanobis 白化。它把 clean null 的尾部压平，显著改善 TPR@1\%FPR——第 \ref{sec:exp-ablation} 节实验显示开启白化能把 TPR@1\%FPR 平均提升 0.18.
+
+\subsection{跨试验空模型校准}
+阈值 $\tau_\alpha$ 是基于经验空模型分布 $\Theta_0$ 上的分位数。我们用 18 个负面源构造 $\Theta_0$（vanilla SD v1-4、v1-5、v1-4 上 5 个 clean LoRA、v1-5 上 5 个 clean LoRA、3 个 prompt 池、3 个 base seed），对每个 cell 在同一 $n_{query}$ 下取经验 $(1-\alpha)$ 分位数得阈值 $\tau_{\alpha}$。所有报告的 TPR@$\alpha$\%FPR 都按 $\tau_\alpha$ 校准；本文把假设 \ref{ass:theta0} 视作前提，FPR 控制的有效性等价于 $\Theta_0$ 在统计意义上覆盖对手未使用 $D^\star$ 时的合理选择空间。第 \ref{sec:exp-fpr} 节给出跨基础模型与跨 prompt 池的实证以支持该假设。
+
+\section{多用户全局-私有载体分解}
+\label{sec:method-multiuser}
+
+当数据所有者要为多个买家发放各自的水印副本时，每个买家 $k$ 的载体不能完全独立，否则任意子集合谋可逐个估计；同时各用户载体也不能完全相同，否则无法做用户归属。我们提出全局-私有分解：
+\begin{equation}
+\vw_k=\sqrt{\lambda}\,\bm{v}_g+\sqrt{1-\lambda}\,\bm{u}_k,\qquad \langle\bm{u}_k,\bm{u}_{k'}\rangle=0\;(k\neq k'),
+\label{eq:gp}
+\end{equation}
+其中 $\bm{v}_g$ 是所有买家共享的所有权方向、$\bm{u}_k$ 是用户 $k$ 私有的归属方向，二者经 Gram--Schmidt 正交化保证互不干扰。检测时对 $\bm{v}_g$ 投影得到所有权统计量，对每个 $\bm{u}_k$ 投影得到 per-user 归属统计量；$\lambda\in[0.5,0.7]$ 在所有权稳定性与归属可分性之间取折中。直观地，$\lambda$ 过大时所有权信号强但用户区分度弱，$\lambda$ 过小时反之；$\lambda=0.5$ 是两端能量等分的对称点。
+
+\textbf{Per-sample MNT}\quad 多用户下每张水印图用其对应用户的载体 $\vw_k$ 替代统一的 $\vw$，配合稀疏感知吸收损失，可在 10 用户场景下保持 per-user 稀疏 AUC 0.87--0.91，对应实验在第 \ref{sec:exp-multiuser} 节。需要强调的是 per-sample MNT 必须用完全独立的载体掩码：每张图的训练目标是 $\bm\epsilon-\delta\vw_{k(j)}$ 而非全局平均，这保证用户私有方向能被独立吸收。
+
+\textbf{从二元判决到 $\log_2 K$ 比特 ID 提取}\quad 多用户归属把本框架从"是否使用过 $D^\star$"的二元判决扩展到"使用了 $K$ 个买家中的哪一个"的 ID 提取。形式上，审计员对 $K$ 个候选的 $\bm{u}_k$ 各做投影统计 $T_k$，输出 $\hat k=\arg\max_k T_k$，并要求 $T_{\hat k}-T_{(2)}>\tau$（最大-次大间隔阈值）以保证可分性。在 Gram--Schmidt 正交路径下，定理 \ref{thm:multiuser} 给出归属错分概率 $\leq (K-1)\exp(-(1-\lambda)\rho^2\delta^2 n_{query}/(4\sigma_0^2))$；这一指数小上界把多比特水印能力与单比特放射性追踪统一进同一信道编码框架，是放射性追踪族在"yes/no"之外首次给出的可恢复信息位上界。当 $K$ 取作公司 ID 集合时，本机制直接回答了"数据是哪家公司的"。
+
+\section{实现要点}
+\label{sec:method-impl}
+
+\textbf{固定与可训练参数}\quad LoRA 适配器（rank=4，全部交叉注意力 + 自注意力线性层）、$\bw\in\R^{4\times64\times64}$、可选载体 $\vw$（载体本身在主审计中固定）三者参与优化；UNet 其他参数与 VAE 全部冻结。$\bw$ 的初始化为 $\bm 0$ 而非随机：随机初始化会让 \eqref{eq:bw-balance} 在收敛前产生噪声轨迹，扰动 LoRA 的优化方向。
+
+\textbf{训练超参数}\quad 主审计 $\beta=3$，$\delta=0.6$，$\lambda_{\mathrm{leak}}=0.05$，$w_{wm}=1/\rho$（部分盗用模式开），LoRA 学习率 $1\!\times\!10^{-4}$，总训练步数 1200（CelebA/Pok\'emon）或 1800（WikiArt 强信号备份）。所有实验固定 batch size 1，单卡 RTX 5090 32GB 完成。$\delta$ 的取值在 0.4--0.8 之间扫过，0.6 在三数据集上同时获得最佳直接 AUC，且不显著影响生成质量。
+
+\textbf{公平比较的工程基础}\quad 部分外部基线在 fp16 混合精度推理时存在 LoRA 权重与 VAE 精度不一致的问题，我们对所有方法统一把 UNet/VAE/text encoder cast 到 fp16 并确保 \texttt{vae.decode} 接受一致的输入精度，保证基线对比处于相同推理栈上。
+
+\section{完整推理与检测流程}
+\label{sec:method-pipeline}
+
+为方便复现，我们把检测侧的完整推理流程显式给出。审计员持有载体 $\vw$ 与开放世界空模型分布 $\Theta_0$，对疑似模型 $\theta^\star$ 做如下操作：
+
+\begin{algorithm}[H]
+\caption{Residual\,LSR 检测侧流程}
+\label{alg:detect}
+\begin{algorithmic}
+\REQUIRE 疑似模型 $\theta^\star$，载体 $\vw$，文本提示池 $\{\bm c_j\}_{j=1}^{n_{query}}$，开放世界空模型集合 $\Theta_0$，目标 FPR $\alpha$
+\FOR{$j=1$ \TO $n_{query}$}
+  \STATE 在 $\theta^\star$ 上用 DDIM 50 步采样得到 $\hat{\bm{x}}_j$
+  \STATE 计算 $\mathcal{S}_j\leftarrow\langle\EE(\hat{\bm{x}}_j),\vw\rangle/\|\vw\|_2$
+\ENDFOR
+\STATE 用 $\Theta_0$ 估计 $\sigma_j$（每张图位置的标准差），做对角白化 $\tilde{\mathcal{S}}_j\leftarrow\mathcal{S}_j/\sigma_j$
+\STATE 计算候选统计量 $T_{\mathrm{mean}}$、$T_{\text{top-1/5/10/20}}$、$T_{\mathrm{mix}}$
+\STATE 在 $\Theta_0$ 上对每个候选统计量取经验 $\alpha$-分位数得阈值 $\tau^{(d)}_\alpha$
+\STATE 选最大化 AUC 的检测器 $d^\ast$
+\IF{$T^{(d^\ast)}(\theta^\star)\geq\tau^{(d^\ast)}_\alpha$}
+  \STATE \RETURN “数据被使用”
+\ELSE
+  \STATE \RETURN “未被使用”
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{多用户归属扩展}\quad 当存在 $K$ 个买家时，把上述流程对 $\bm{v}_g$ 与每个 $\bm{u}_k$ 分别执行：在 $\bm{v}_g$ 上得到所有权决策；在 $\{\bm{u}_k\}$ 上选最大统计量并要求其与第二大者的差距超过显著性阈值，否则返回“无归属”。这一“最大-次大间隔”准则是 union bound 在多假设检验下的标准做法，与定理 \ref{thm:multiuser} 直接对应。
+
+\section{设计决策回顾}
+\label{sec:method-design}
+
+把上述方法回到第 \ref{sec:intro-gap} 节列出的放射性追踪族四个工程缺陷 D1--D4 上做一次回顾：
+
+\textbf{缺陷 D1}（早期 decode-replace 注入引入 VAE 重建误差、PSNR 仅 24--29\,dB）由 \eqref{eq:residual} 的残差注入解决，PSNR 在 CelebA、WikiArt 上提升 12--14\,dB。
+
+\textbf{缺陷 D2}（已发表放射性追踪默认 $\rho=1$）由“严格部分盗用协议 + inverse-WR 加权耦合 + 稀疏感知吸收损失”联合解决，使 $\rho\in[0.5\%,100\%]$ 区间在我们扫描的 $n_{ft}$ 范围与可行域内具有可检测能力，具体边界由推论 \ref{cor:plane} 与图 \ref{fig:lowwr-frontier} 共同刻画。
+
+\textbf{缺陷 D3}（均值检测器在低 $\rho$ 下被稀释）由 \eqref{eq:topk-mix} 的 top-$k$ 与混合检测器解决，并由 \eqref{eq:whiten} 的对角白化进一步压平 clean null 尾部。
+
+\textbf{缺陷 D4}（阈值仅在单一干净分布上校准）由 18 个负面源构建的开放世界空模型分布解决，FPR 在假设 \ref{ass:theta0} 下经验校准而非理论近似。
+
+D1--D4 彼此正交、各自有独立的设计动机与机制；这一“四点解耦”的设计哲学使本工作能在不可感知性、低水印率、统计稳健性、开放世界 FPR 四个维度上同时给出在我们评估协议下显著优于已有图像级方法的检测能力。注意本节回顾的是放射性追踪族自身的工程缺陷；图像级水印方法的传递性失效（缺陷 G）属于另一类问题，不在 D1--D4 范畴内。

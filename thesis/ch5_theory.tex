@@ -1,0 +1,213 @@
+% =================================================================
+%  第 5 章 理论分析
+% =================================================================
+\chapter{理论分析}
+\label{chap:theory}
+
+本章给出三个核心理论结果：偏置闭式平衡解、部分盗用下检测的渐近功效界、多用户归属的高维近似正交界。三者共同构成扩散模型训练数据溯源在“信号注入—参数吸收—统计检测”全链条上的可分析骨架。所有命题均带有明确的假设与近似阶，避免任何无条件的“绝对”陈述；并清楚标注每一步所依赖的已发表结果（凸优化一阶最优条件、局部渐近正态性 LAN [Le Cam 1960; van der Vaart 1998 第 7 章]、Ingster--Tsybakov 稀疏混合检测理论 [Ingster 1997; Donoho \& Jin 2004]、高维球面上随机向量的次高斯集中 [Vershynin 2018 第 3 章]、Mill 不等式与 union bound）。
+
+\section{记号与假设}
+\label{sec:theory-setup}
+
+\begin{assumption}[局部线性]
+\label{ass:local}
+LoRA 引起的预测变化 $\Delta\bm\epsilon=\bm\epsilon_{\theta_0+\Delta\theta}-\bm\epsilon_{\theta_0}$ 在 $\Delta\theta\to\bm 0$ 邻域内对 $\Delta\theta$ 一阶可微。进一步地，水印样本上 $\Delta\bm\epsilon$ 沿载体 $\vw$ 方向有非零期望投影：$\E_{wm}\langle\Delta\bm\epsilon,\vw\rangle\ne 0$；其在 $\vw^{\perp}$ 方向上的投影由扩散损失自身梯度主导，可视为零均值噪声。
+\end{assumption}
+
+这一假设的合理性来自两点：(i) LoRA 的低秩结构使 $\Delta\theta$ 处于受限子空间，正则化效应使其保持在 $\bm 0$ 附近；(ii) 由于水印样本的训练目标在 \eqref{eq:mnt} 中沿 $\vw$ 比干净样本多一个 $-\delta\vw$ 偏置项，该方向必然出现在水印样本梯度中。我们\emph{没有}假定梯度严格只沿 $\vw$ 方向，仅假定其在 $\vw$ 上有非零分量。
+
+\begin{assumption}[载体白化]
+\label{ass:white}
+载体 $\vw$ 单位化 $\|\vw\|_2=1$；干净样本上的预测残差 $\bm r=\bm\epsilon_\theta-\bm\epsilon$ 沿 $\vw$ 方向的样本均值为 $0$、方差为 $\sigma_0^2$。
+\end{assumption}
+
+\begin{assumption}[严格部分盗用]
+\label{ass:strict}
+水印仅写入水印样本子集 $D^\star_{wm}$，干净子集 $D^\star_{cl}=D^\star\setminus D^\star_{wm}$ 严格不带任何载体能量。
+\end{assumption}
+
+假设 \ref{ass:strict} 是理论的核心，区分本工作与 100\% 部署假设。它把水印率 $\rho=|D^\star_{wm}|/n_{ft}$ 作为信道变量，使后续可行边界的推导成为可能。
+
+\section{偏置闭式平衡解}
+\label{sec:theory-balance}
+
+\begin{theorem}[$\bw^\ast$ 闭式]
+\label{thm:bw}
+在假设 \ref{ass:local}--\ref{ass:strict} 下，把损失 \eqref{eq:total-loss} 关于 $\bw$ 的期望梯度令零得到的稳态点满足
+\begin{equation}
+\bw^\ast=-\rho\,\delta\,\vw+\mathcal{O}(\|\Delta\theta\|^2).
+\label{eq:thm-bw}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+对 \eqref{eq:total-loss} 关于 $\bw$ 求期望梯度，水印样本贡献为 $2\,\E_{wm}[\bm\epsilon_\theta+\bw-\bm\epsilon+\delta\vw]$，干净样本贡献为 $2\,\E_{cl}[\bm\epsilon_\theta+\bw-\bm\epsilon]$。设训练采样过程使两类样本以频率 $\rho:1-\rho$ 出现（部分盗用协议保证），合成期望梯度为
+\begin{equation}
+\rho\bigl(\E[\bm r_{wm}]+\bw+\delta\vw\bigr)+(1-\rho)\bigl(\E[\bm r_{cl}]+\bw\bigr).
+\end{equation}
+令该梯度等于零，并由假设 \ref{ass:white} 得 $\E[\bm r_{cl}]=\bm 0$、由假设 \ref{ass:local} 得 $\E[\bm r_{wm}]=\mathcal{O}(\|\Delta\theta\|^2)$，整理即得 \eqref{eq:thm-bw}。
+\end{proof}
+
+\begin{remark}[阶数解读]
+\label{rem:bw-order}
+\eqref{eq:thm-bw} 中的 $\mathcal{O}(\|\Delta\theta\|^2)$ 项来自局部线性假设的二阶残余，并\emph{不是}严格意义下的“零误差”。当 LoRA 训练接近收敛、$\Delta\theta$ 远离 $\bm 0$ 时该项可能非可忽略；但本工作训练步数与 LoRA 容量的实际配置使该残余在数值上远小于 $\rho\delta$ 的主项，与第 \ref{sec:exp-ablation} 节关掉 $\bw$ 后 AUC 显著下降的实验观察一致。
+\end{remark}
+
+\begin{remark}
+\label{rem:bw}
+\eqref{eq:thm-bw} 表明：当水印率 $\rho$ 趋零时 $\bw^\ast$ 也趋零。任何只依赖 $\bw$ 引起的“常数偏移”的均值检测器都会在低水印率失效。这与第 \ref{chap:exp} 章实验吻合：mean detector 在 $\rho\leq 5\%$ 时 AUC 大多在 0.5--0.7 之间。
+\end{remark}
+
+\begin{remark}[与 LoRA 结构的衔接]
+\label{rem:lora-bw}
+回想第 \ref{chap:method} 章指出 LoRA 不能表达常数偏移。若不引入 $\bw$ 这一显式参数，模型只能在“与输入相关”的子空间中尝试模仿 $-\delta\vw$，是带噪声的近似且代价是 LoRA 容量被消耗。故 WBI 不仅是工程技巧，而是“消除 LoRA 结构性局限”的必要补充。
+\end{remark}
+
+\section{部分盗用下的功效界}
+\label{sec:theory-frontier}
+
+\begin{theorem}[二阶段检测渐近功效界]
+\label{thm:frontier}
+设单图打分 \eqref{eq:per-image-score} 在干净模型上服从 $\mathcal{S}\sim\mathcal{N}(0,\sigma_0^2)$；在水印模型上水印样本带来的偏移期望为 $\mu_+=\delta\,\kappa$，其中 $\kappa>0$ 是由解码器与 LoRA 共同决定的有效系数（视作常数）。设在 $n_{query}$ 张生成图中实际带有可检测水印偏移的比例为 $\pi\in(0,1]$。则：
+\begin{enumerate}
+\item \textbf{均值检测器}：以 $\bar{\mathcal{S}}=\tfrac{1}{n_{query}}\sum_j\mathcal{S}_j$ 作为统计量，在 FPR$=\alpha$ 下的渐近 TPR 为
+\begin{equation}
+\mathrm{TPR}_{\mathrm{mean}}=1-\Phi\!\left(\Phi^{-1}(1-\alpha)-\frac{\pi\mu_+\sqrt{n_{query}}}{\sigma_0}\right)+o(1).
+\label{eq:thm-frontier-mean}
+\end{equation}
+\item \textbf{渐近稀疏检测器}（如似然比、Higher Criticism、Top-$k$；详见 Donoho \& Jin 2004）：存在稀疏增益因子 $\eta(\pi)\geq 1$，$\eta(1)=1$，且当 $\pi\to 0^+$ 时 $\eta(\pi)$ 单调上升至无穷，使得
+\begin{equation}
+\mathrm{TPR}_{\mathrm{sparse}}\geq 1-\Phi\!\left(\Phi^{-1}(1-\alpha)-\frac{\pi\mu_+\sqrt{n_{query}}}{\sigma_0}\,\eta(\pi)\right)+o(1).
+\label{eq:thm-frontier}
+\end{equation}
+$\eta(\pi)$ 的精确刻画依稀疏区间而定：当 $\pi=n_{query}^{-\beta}$、$\beta\in(1/2,1)$ 时，由 Ingster--Tsybakov 极小极大功效（Ingster 1997；Donoho \& Jin 2004）Higher Criticism 的检测下界为 $\mu_+/\sigma_0\geq\sqrt{2(\beta-1/2)\log n_{query}}/\sqrt{n_{query}}$，比均值检测的检测下界（量级 $1/(\pi\sqrt{n_{query}})$）低对数因子，因此 $\eta(\pi)$ 在该区间内随 $\pi$ 减小严格放大。$o(1)$ 项随 $n_{query}\to\infty$ 趋零。
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[证明依据]
+\eqref{eq:thm-frontier-mean} 是高斯位置参数模型下 Neyman--Pearson 检测的标准结果（参 van der Vaart 1998 第 8 章）：在零假设 $\bar{\mathcal{S}}\sim\mathcal{N}(0,\sigma_0^2/n_{query})$ 与替代假设 $\bar{\mathcal{S}}\sim\mathcal{N}(\pi\mu_+,\sigma_0^2/n_{query})$ 下直接由正态分布 CDF 给出。
+
+对 \eqref{eq:thm-frontier} 中的稀疏部分，把单图打分写为二分量混合 \eqref{eq:mixture} 的对数似然
+\begin{equation}
+\ell(\mathcal{S})=\log\bigl[(1-\pi)\phi(\mathcal{S}/\sigma_0)+\pi\phi((\mathcal{S}-\mu_+)/\sigma_0)\bigr];
+\end{equation}
+对 $\mu_+/\sigma_0$ 做小信号一阶展开属于局部渐近正态性 (LAN) 框架（Le Cam 1960；van der Vaart 1998 第 7 章），由 Le Cam 第三引理可得替代假设下检验统计量的渐近偏移随 $\pi$ 与 $\mu_+$ 同向变化。$\pi=1$ 时混合退化为单一高斯偏移、复用 \eqref{eq:thm-frontier-mean} 给出 $\eta(1)=1$；$\pi\to 0^+$ 进入稀疏检测区间，Donoho \& Jin (2004) "Higher Criticism for Detecting Sparse Heterogeneous Mixtures" 与 Ingster (1997, 1999) 的极小极大功效分析直接给出 $\eta(\pi)$ 的对数级放大。具体常数依稀疏区间的 $\beta$ 而定，详细推导见上述参考。
+\end{proof}
+
+\begin{remark}[$\eta(\pi)\sim 1/\sqrt\pi$ 直觉的位置]
+\label{rem:sqrt-pi}
+工程文献中常以 $\eta(\pi)\sim 1/\sqrt\pi$ 作为稀疏增益的直觉缩放；这一缩放对应"已知 $\pi$ 的 oracle 截断检测"，并不严格满足 minimax 下界。本工作 \eqref{eq:thm-frontier} \emph{不依赖}该具体形式，仅依赖单调性 $\eta(\pi)\geq 1$ 与 $\pi\to 0^+$ 的对数级放大；这两条由 Ingster--Tsybakov / Donoho--Jin 严格给出。
+\end{remark}
+
+\begin{remark}
+\label{rem:frontier}
+\eqref{eq:thm-frontier} 给出三个直接结论：(i) 当 $n_{wm}=\pi n_{query}\to 0$ 时两种检测器的 TPR 都趋于 $\alpha$；这不是绝对的"信息论不可越过"，而是在本设定（高斯打分 + 二分量混合 + LAN 框架）下当前已知最优渐近功效的下界。(ii) 增加 $n_{query}$ 能按 $\sqrt{n_{query}}$ 提升信噪比。(iii) 稀疏检测器把均值检测的检测下界改进了对数级因子 $\eta(\pi)$，这是稀疏检测器在低水印率下的决定性优势的来源（具体放大量参考 \cite[Theorem 1.1]{donoho2004}）。命中概率 $\Pr[n_{wm}\geq 1]=1-(1-\rho)^{n_{ft}}\geq 1-e^{-\rho n_{ft}}$，给出可行域的另一个必要条件 $\rho n_{ft}\geq\ln(1/\beta)$，其中 $\beta$ 是允许的漏检概率。
+\end{remark}
+
+\begin{corollary}[平面边界]
+\label{cor:plane}
+在 $(n_{ft},\rho,n_{query})$ 三维坐标内，可审计概率可由两类必要压力共同刻画：
+\begin{equation}
+\rho\,n_{ft}\gtrsim\ln(1/\beta)\quad\text{且}\quad \rho\,n_{query}\,\eta(\rho)\,\delta\kappa\gtrsim z_{\alpha}\sigma_0
+\end{equation}
+联合刻画。在固定 $n_{query}=100$ 时这解释了图~\ref{fig:lowwr-frontier} 中近似“等 $\rho n_{ft}$ 折线”的趋势。需要强调的是，该式不是充分条件，也不产生精确临界点；它只说明低占有率和低查询预算会同时压低检测功效。真正的边界应由预注册的成功概率、置信区间和具体数据域共同估计。
+\end{corollary}
+
+\section{多用户归属的高维近似正交界}
+\label{sec:theory-multiuser}
+
+\begin{remark}[与 Johnson--Lindenstrauss 引理的关系]
+\label{rem:not-jl}
+本节论证不直接使用 Johnson--Lindenstrauss 引理（JL 是关于"低维投影保距"的结果，参 Johnson \& Lindenstrauss 1984）。我们实际用到的是\emph{Gram--Schmidt 严格正交}与\emph{高维球面上随机单位向量的次高斯集中}（Vershynin 2018 \emph{High-Dimensional Probability} 第 3 章）。前文若干处简称为"JL 类高维集中"仅作直觉性引述，所有正式陈述以本节为准。
+\end{remark}
+
+\begin{theorem}[多用户归属可分性]
+\label{thm:multiuser}
+设全局--私有分解 \eqref{eq:gp} 中 $\{\bm{u}_k\}_{k=1}^{K}$ 经 Gram--Schmidt 正交化得到正交单位向量集合，要求 $K\leq d$（其中 $d=4\!\times\!64\!\times\!64=16384$ 是潜空间维度）。设审计员对每个用户用 $n_{query}$ 张生成图做投影打分，其在干净模型上的样本均值方差为 $\sigma_0^2/n_{query}$。则 per-user 归属错分概率满足
+\begin{equation}
+\Pr\bigl[\langle\bw^\ast,\bm{u}_{k'}\rangle\geq\langle\bw^\ast,\bm{u}_k\rangle\bigr]\leq(K-1)\,\exp\!\left(-\frac{(1-\lambda)\,\rho^2\,\delta^2\,n_{query}}{4\sigma_0^2}\right)+o(1),
+\end{equation}
+其中 $k$ 为真用户、$k'\neq k$；$o(1)$ 项随 $\|\Delta\theta\|\to 0$ 趋零。
+\end{theorem}
+
+\begin{proof}
+正交化保证 $\langle\bm{u}_k,\bm{u}_{k'}\rangle=0$ 严格成立（这一步只需 $K\leq d$，是 Gram--Schmidt 的标准结论而非 JL 引理）。由 \eqref{eq:gp} 与定理 \ref{thm:bw}，
+\begin{equation}
+\bw^\ast=-\rho\delta\bigl(\sqrt{\lambda}\bm{v}_g+\sqrt{1-\lambda}\bm{u}_k\bigr)+\mathcal{O}(\|\Delta\theta\|^2).
+\end{equation}
+因此对真用户 $\langle\bw^\ast,\bm{u}_k\rangle=-\rho\delta\sqrt{1-\lambda}+\mathcal{O}(\|\Delta\theta\|^2)$，对其他用户 $\langle\bw^\ast,\bm{u}_{k'}\rangle=\mathcal{O}(\|\Delta\theta\|^2)$。
+
+审计员对每个 $\bm{u}_k$ 用 $n_{query}$ 张生成图做投影；在打分高斯近似下两个用户的统计量之差为
+\begin{equation}
+\widehat{T}_k-\widehat{T}_{k'}\sim\mathcal{N}\!\left(\rho\delta\sqrt{1-\lambda},\;\frac{2\sigma_0^2}{n_{query}}\right)+\mathcal{O}(\|\Delta\theta\|^2).
+\end{equation}
+由 Mill 标准高斯尾部不等式（van der Vaart 1998 第 14 章），下尾概率
+\begin{equation}
+\Pr\bigl[\widehat{T}_{k'}\geq\widehat{T}_{k}\bigr]\leq\exp\!\left(-\frac{(1-\lambda)\rho^2\delta^2 n_{query}}{4\sigma_0^2}\right).
+\end{equation}
+对 $K-1$ 个错配用户施 union bound（Boole 不等式）即得结论。
+\end{proof}
+
+\begin{remark}[$K$ 的可达上界]
+\label{rem:K-bound}
+正交化的硬上界是 $K\leq d=16384$（维度限制）。若放松到\emph{近似正交}（允许 $|\langle\bm{u}_k,\bm{u}_{k'}\rangle|\leq\varepsilon$ 而非严格 $0$），由 Vershynin 2018 第 3.4 节关于 $\R^d$ 单位球面上独立均匀采样向量的次高斯集中估计：随机选 $K$ 个单位向量，其两两内积绝对值以高概率 $\leq c\sqrt{\log(K^2/\delta_p)/d}$（$\delta_p$ 为允许的失败概率）。因此只要 $\varepsilon^2 d/\log K$ 充分大，$K$ 可远超 $d$，这是后续支持更大 $K$ 的方向。本工作正交化路径下取 $K\leq d$ 已经远超实际用户数，更大 $K$ 的实证留待后续工作。
+\end{remark}
+
+\begin{remark}
+\label{rem:multiuser}
+在我们实验配置下对 10 用户给出 per-user 错分概率上界数量级极小，与图 \ref{fig:multiuser} 中 per-user 稀疏 AUC 接近 1 的实测一致；同时在 $\rho$ 较小时上界放宽，对应 5U/10U 时 per-user mean AUC 的明显衰减。
+\end{remark}
+
+\subsection{合谋攻击的可分性}
+
+定理 \ref{thm:multiuser} 假设各用户独立行动。若 $K_c$ 个用户合谋共享水印数据并联合训练同一模型，其等效水印 $\bm{b}_c^\ast$ 是各用户私有方向的线性组合：
+\begin{equation}
+\bm{b}_c^\ast=-\rho\delta\left(\sqrt{\lambda}\,\bm{v}_g+\sqrt{1-\lambda}\sum_{k\in C}\bm{u}_k/K_c\right).
+\end{equation}
+合谋的代价是私有分量幅值衰减 $1/K_c$ 倍，即归属错分概率指数恶化。但是\emph{所有权检测}（基于 $\bm{v}_g$）几乎不受合谋影响，因为 $\bm{v}_g$ 是公共分量。这给出一个工程上有意义的结论：合谋只能让攻击者隐藏“是哪个具体用户”，但不能隐藏“是否使用过 $D^\star$”。所有权层面的版权认证仍然成立，这正是 \eqref{eq:gp} 全局--私有分解的核心价值。
+
+\section{对手知识与白盒鲁棒性}
+\label{sec:theory-adv}
+
+我们考虑两类强对手：(A) 适应性白盒，知道方法但不知道载体 $\vw$；(B) 适应性强白盒，知道载体并尝试主动消除。
+
+\subsection{对 (A) 适应性白盒}
+对手最简单的策略是在训练前对每张水印图加噪扰动 $\bm\eta\sim\mathcal{N}(\bm 0,\sigma_a^2 I)$ 以试图破坏载体方向。在该扰动下 \eqref{eq:thm-bw} 仍然成立——载体方向上的均值偏移由扰动的高斯独立性保留——仅使 \eqref{eq:per-image-score} 中的 $\sigma_0$ 增加为约 $\sigma_0\sqrt{1+\sigma_a^2/\sigma_0^2}$。第 \ref{sec:exp-robust} 节实验给出对噪声强度 $\sigma_a\!\in\!\{0.02,0.05\}$ 的鲁棒性。
+
+\subsection{对 (B) 适应性强白盒}
+更危险的对手知道载体本身并主动让模型预测在 $\vw$ 方向无投影。形式化地，对手求解
+\begin{equation}
+\min_{\Delta\theta}\;\loss_{\mathrm{LDM}}(\Delta\theta)+\mu\,\|\Pi_{\vw}\E[\bm\epsilon_\theta-\bm\epsilon]\|_2^2.
+\end{equation}
+由于水印方向在 \eqref{eq:carrier-cov} 中被设计为扩散损失最敏感方向，主动消除 $\vw$ 投影会显著破坏生成质量（FID 上升）。第 \ref{sec:exp-adv} 节给出 $\mu$ 扫描下 AUC 与 FID 的折中曲线，在我们评估的 $\mu$ 范围内攻击者无法在保持质量的同时彻底消除水印；超出该范围的更强对抗性优化未在本文实证。
+
+\subsection{加密学硬度的边界}
+本工作的安全性依赖载体的随机性与 SD VAE 的非线性，但没有给出严格的密码学硬度归约。在第 \ref{chap:conclusion} 章我们把“给出基于 LWE 或多线性映射的可证不可去除性”列为后续工作的方向之一。
+
+\section{若干额外推论}
+\label{sec:theory-corollary}
+
+\begin{corollary}[最优查询数]
+\label{cor:nquery}
+在固定 FPR $\alpha$、目标功效 $1-\beta$ 下，使 \eqref{eq:thm-frontier} 渐近界达到目标值的最小查询数近似为
+\begin{equation}
+n_{query}^\ast \approx \frac{(z_\alpha+z_\beta)^2\sigma_0^2}{\pi^2\mu_+^2\,\eta^2(\pi)}.
+\end{equation}
+对均值检测器 $\eta=1$；在 $\pi$ 极小时稀疏检测器的 $\eta(\pi)>1$ 使 $n_{query}^\ast$ 显著缩小，这是稀疏检测器在审计预算有限时的另一个优势。
+\end{corollary}
+
+该推论给出审计预算的优化指南：当怀疑对手用低水印率训练时，应优先用混合检测器并适度提高 $n_{query}$；在主审计 $\rho=1$ 场景下 $n_{query}=100$ 已足够，进一步提高边际收益甚微，与第 \ref{sec:exp-ablation} 节的实验观察一致。
+
+\begin{corollary}[载体方向的可分性]
+\label{cor:carrier}
+若对 $K$ 个用户按 \eqref{eq:gp} 分配 \emph{独立均匀采样的}单位私有方向 $\bm{u}_k$（不做正交化），由高维球面集中（Vershynin 2018 第 3 章）任意两用户私有方向夹角余弦满足 $\E[\cos\angle(\bm{u}_k,\bm{u}_{k'})]=0$ 且方差 $\Var=1/d$。换言之 $K$ 个随机单位向量在 $\R^d$ 中以高概率近似正交，且 $K$ 可远超 $d$；若额外做 Gram--Schmidt 正交化则 $K\leq d=16384$ 严格保持两两正交。
+\end{corollary}
+
+这一推论的直接含义是：在 Gram--Schmidt 路径下硬性 $K\leq d=16384$ 即可严格正交；若用近似正交路径则 $K$ 可远超此值。本文实验直接验证至 $K=10$，更大 $K$ 留待后续大规模验证。
+
+\begin{corollary}[$\rho$ 估计与解析预测]
+\label{cor:rho-est}
+若审计员能从其他证据估计 $\hat\rho$（例如基于生成图风格的多数表决），则可解析预测 $\bw^\ast$ 的幅值 $\|\bw^\ast\|_2\approx\hat\rho\delta$，并据此选择检测器：当 $\hat\rho\delta\sqrt{n_{query}}/\sigma_0\leq z_\alpha+z_\beta$ 时切换到稀疏检测器。
+\end{corollary}
+
+该推论把闭式公式 \eqref{eq:thm-bw} 转化为工程上的“检测器选择规则”，使整个 Residual\,LSR 框架成为闭环可调节的系统。

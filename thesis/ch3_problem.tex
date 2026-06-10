@@ -1,0 +1,113 @@
+% =================================================================
+%  第 3 章 问题定义与威胁模型
+% =================================================================
+\chapter{问题定义与威胁模型}
+\label{chap:problem}
+
+本章给出本文研究的形式化定义。首先明确攻防三方的角色与各自的能力上下界，给出由四元算法 $(\mathsf{Carrier},\mathsf{Inject},\mathsf{Train},\mathsf{Detect})$ 联合组成的训练数据溯源系统；其次以二元假设检验形式陈述检测问题，明确所谓“正确性”的概率含义（而非绝对意义）；再给出必须满足的硬约束、评测指标体系以及完整评测协议。这一形式化是后续方法与理论分析的统一接口。
+
+\section{角色与攻防设定}
+\label{sec:problem-role}
+
+\subsection{数据所有者 (Owner)}
+持有原始数据集 $D=\{(\xx_i,\bm c_i)\}_{i=1}^{N}$ 与一个秘密种子 $s$。所有者维护两个隐藏算法：载体生成 $\vw=\mathsf{Carrier}(s)\in\R^d$（必要时连同显式偏置 $\bw$）与水印注入 $D^\star=\mathsf{Inject}(\vw,\bw,D)$。注入完成后所有者公开发布 $D^\star$，秘密保存 $(\vw,\bw)$。所有者还设计并向审计员授权使用打分函数 $\mathcal{S}=\mathsf{Detect}(\vw,\hat{\bm{x}})$；该函数输入一张生成图与载体，输出一个标量分数。所有者本身\emph{不能}在 LoRA 微调过程中干预下游模型权重。
+
+\subsection{下游用户与对手 (Adversary)}
+为避免“用户即对手”的混用，本文统一称被审计模型的训练者为\emph{对手}，并在威胁模型层面假设其行为是\emph{最坏情形}：即合法的诚实用户也按对手能力建模，从而所有结论自动覆盖诚实但好奇与恶意逃避两类情形。对手拥有一份公开的 Stable Diffusion 基础模型 $\theta_0$，可以从 $D^\star$ 中按比例 $\rho\in(0,1]$ 抽取 $n_{wm}=\lfloor\rho\,n_{ft}\rfloor$ 张水印图，并配合自有干净数据 $D'$（共 $n_{ft}-n_{wm}$ 张）做 LoRA 微调得到 $\theta^\star=\theta_0+\Delta\theta$。对手完全控制所有训练超参数（LoRA 秩、学习率、训练步数、数据增强等），可使用任意基础模型，可对 $D^\star$ 中图像施加 JPEG 压缩、加噪、模糊、VAE 重建等任意清洗。我们考虑的最强对手在 $D^\star$ 已被发布、载体 $\vw$ 仍保密的前提下，主动尝试破坏放射性以逃避审计。
+
+\subsection{审计员 (Verifier)}
+从所有者处获得载体 $\vw$ 与打分函数 $\mathsf{Detect}$。审计员可对待测模型 $\theta^\star$ 发送 $n_{query}$ 条文本提示得到生成图集合 $\hat X=\{\hat{\bm{x}}_j\}_{j=1}^{n_{query}}$，依次计算单图打分 $\mathcal{S}_j=\mathsf{Detect}(\vw,\hat{\bm{x}}_j)$，并通过聚合函数得到模型级统计量 $\Lambda(\theta^\star)=\mathsf{Aggregate}(\{\mathcal{S}_j\})$。审计员不能接触 $\theta^\star$ 的权重，也不知道真实 $\rho$（但可以对其做事后估计）。审计员还维护一个\emph{开放世界空模型分布} $\Theta_0$，由若干干净 LoRA、不同 base model、不同 prompt 池等构成，对其中每个模型施以相同查询与打分，得到\emph{零分布} $\{\Lambda_0^{(m)}\}$；阈值 $\tau_\alpha$ 由零分布的经验 $(1-\alpha)$ 分位数给出。
+
+\begin{assumption}[空模型集合的覆盖性]
+\label{ass:theta0}
+开放世界空模型分布 $\Theta_0$ 中的每个模型确实未接触任何带水印数据 $D^\star_{wm}$，且其训练配置（基础模型、训练步数、数据分布、增强方式）能在统计意义上覆盖对手在不使用 $D^\star$ 时的合理选择空间。
+\end{assumption}
+
+该假设是审计阈值有意义的前提。当对手使用了 $\Theta_0$ 之外的极端配置（例如 $\Theta_0$ 不含的全新底座或分布外增强）时，所校准的 $\tau_\alpha$ 可能不再是真正的 $\alpha$-FPR 阈值。第 \ref{sec:exp-fpr} 节通过 18 个负面源构造 $\Theta_0$ 以实证支持假设 \ref{ass:theta0}。
+
+\subsection{威胁三元组}
+威胁模型用三元组 $(n_{ft},\rho,n_{query})$ 表征。$n_{ft}$ 决定下游训练数据规模，$\rho$ 决定水印样本占比（部分盗用的核心变量），$n_{query}$ 决定审计开销。本文实验在 $n_{ft}\in\{100,300,500,800,1000,2000,5000\}$、$\rho\in\{0.5\%,1\%,2\%,5\%,10\%,20\%,50\%,100\%\}$、$n_{query}\in\{50,100,200,500\}$ 上做完整扫描。
+
+\section{形式化问题}
+\label{sec:problem-formal}
+
+记 $\mathcal{S}_{\theta^\star}(\hat{\bm{x}};\vw)=\mathsf{Detect}(\vw,\hat{\bm{x}})$。审计员构造统计量
+\begin{equation}
+\Lambda(\theta)=\mathsf{Aggregate}\bigl(\{\mathcal{S}_{\theta}(\hat{\bm{x}}_j;\vw)\}_{j=1}^{n_{query}}\bigr),
+\label{eq:lambda-def}
+\end{equation}
+并按预设阈值 $\tau_\alpha$ 输出二元决策 $\mathbb{1}[\Lambda(\theta)\geq\tau_\alpha]$。
+
+\begin{definition}[$\alpha$-控假阳率 $\beta$-功效检测]
+\label{def:correctness}
+若存在阈值 $\tau_\alpha$ 使得
+\begin{align}
+\Pr_{\theta\sim\Theta_0}\bigl[\Lambda(\theta)\geq\tau_\alpha\bigr]&\leq\alpha, \label{eq:fp-bound}\\
+\Pr_{\theta=\theta^\star,\rho>0}\bigl[\Lambda(\theta)<\tau_\alpha\bigr]&\leq\beta(\alpha,\rho,n_{ft},n_{query}), \label{eq:miss-bound}
+\end{align}
+则称该审计算法在 $\Theta_0$ 上是\emph{$\alpha$-控假阳率、$\beta$-功效}的。本文研究的核心是在不可感知性硬约束下最小化 $\beta(\cdot)$，并刻画其关于 $(\rho,n_{ft},n_{query})$ 的可达边界。
+\end{definition}
+
+\begin{remark}
+定义 \ref{def:correctness} 把“正确性”严格表述为概率意义下的两类错误受控，而\emph{不是}声称在所有情形下都给出绝对正确判决。在仅 $n_{query}$ 次黑盒查询、对手可任意清洗数据的设定下，绝对正确不可达；但在合理的水印率与查询数下，$\beta\to 0$ 是可达的。第 \ref{chap:theory} 章给出 $\beta$ 的渐近上界。
+\end{remark}
+
+\section{需要满足的硬约束}
+\label{sec:problem-constraint}
+
+\textbf{C1\;不可感知性}\quad 水印图与原图的 PSNR$\geq 35$\,dB 与 LPIPS$\leq 0.01$ 同时成立。这一约束的目的是保证对所有公开发布场景（含人眼审查）都不可见。35\,dB 是工业界与学术界对“视觉不可感知”的常用门槛，对应像素级误差约 $\sigma=4.5/255$ 的高斯噪声水平，落在通常的图像压缩失真范围内。
+
+\textbf{C2\;语义保真}\quad 水印图与原图在 CLIP 相似度上差异 $<0.005$，即语义信息基本保留。语义保真比像素保真更严格，因为 LoRA 训练对图像语义敏感；如果水印改变了语义，下游用户在抽样筛选时可能直接察觉异常。
+
+\textbf{C3\;黑盒检测}\quad 审计阶段不允许访问 $\theta^\star$ 的权重；所有判决基于生成图与文本提示。这一约束确保方法部署在“模型托管在第三方平台”的现实场景，比白盒审计更接近实际版权诉讼场景。
+
+\textbf{C4\;样本独立}\quad 在严格部分盗用协议下，水印仅写入被采样到的 $n_{wm}=\lfloor\rho\,n_{ft}\rfloor$ 张图，其余 $n_{ft}-n_{wm}$ 张严格保持干净。这是与“100\% 水印率”研究的核心区别。该约束的工程实现需要对训练数据集做\emph{严格 masked partial-theft}：对每张图根据其 ID 决定是否带水印，禁止任何形式的“轻量水印泄漏到干净样本”。
+
+\textbf{C5\;开放世界 FPR}\quad 阈值 $\tau_\alpha$ 必须在 $\Theta_0$ 上经验校准，且 $\Theta_0$ 满足假设 \ref{ass:theta0}。这一约束保证方法部署到陌生底座或陌生 prompt 池时假阳性仍受控，是对“在自家测试集上 FPR 看着低、上线后假警频出”这一系统性偏差的直接修正。
+
+\section{评测指标体系}
+\label{sec:problem-metrics}
+
+\textbf{AUC}\quad 检测器输出与“是否标记”二值标签的 ROC 曲线下面积，刻画整体可分性。AUC 对阈值不敏感，是评估检测器能力的首选指标。
+
+\textbf{TPR@1\%FPR 与 TPR@5\%FPR}\quad 在严格 FPR 控制下的真阳性率，最贴近实际部署。$\alpha=1\%$ 对应“百次审计中至多 1 次假警”的强约束，是面向法律取证的关键指标；$\alpha=5\%$ 对应一般审计场景。
+
+\textbf{VSR (Verification Success Rate)}\quad 在多个随机种子重复实验中检测器声明 $\theta^\star$ 使用过 $D^\star$ 的频率，本文对 $n_{ft}=600$ 上五种水印率取 $5$ 次重复以报告标准差。VSR 是与信道编码中“误码率”对应的端到端可靠性指标。
+
+\textbf{水印图质量}\quad PSNR、LPIPS、SSIM 三个指标共同表征 C1。PSNR 衡量像素级误差、LPIPS 衡量感知级差异、SSIM 衡量结构相似度，三者覆盖不同尺度的视觉一致性。
+
+\textbf{命中概率}\quad $\Pr[n_{wm}\geq k]$ 由二项分布 $\mathrm{Binom}(n_{ft},\rho)$ 直接给出，$k=1$ 时是“至少有一张水印进入训练集”的概率：
+\begin{equation}
+\Pr[n_{wm}\geq 1]=1-(1-\rho)^{n_{ft}}\geq 1-e^{-\rho n_{ft}}.
+\label{eq:hit-prob}
+\end{equation}
+当 $\E[n_{wm}]=\rho n_{ft}<1$ 时随机抽样下大概率没有任何水印图进入训练集，此时任何方法的检测期望都不显著超出 $\Theta_0$ 上的零分布；这构成可达 $\beta$ 在采样层面的下界。
+
+\section{评测协议}
+\label{sec:problem-protocol}
+
+完整评测协议为：
+
+\begin{enumerate}
+\item \textbf{拼装水印数据集}\quad 给定 $D$、$\vw$ 与水印率 $\rho$，按 $n_{wm}=\lfloor\rho\,n_{ft}\rfloor$ 抽取水印样本子集，对其调用 $\mathsf{Inject}$ 算法生成 $D^\star_{wm}$，与剩余干净子集 $D^\star_{cl}$ 拼成完整训练集 $D^\star$。
+\item \textbf{LoRA 微调}\quad 在 $D^\star$ 上用 LoRA 适配器（rank=4）对 $\theta_0$ 微调 $T$ 步，得到 $\theta^\star$。如方法引入显式偏置 $\bw$，与 LoRA 参数同时优化、单独保存。
+\item \textbf{黑盒采样}\quad 使用文本提示 $\bm c_j$ 在 $\theta^\star$ 上采样 $n_{query}$ 张图。
+\item \textbf{打分提取}\quad 在每张图上执行 $\mathsf{Detect}(\vw,\hat{\bm{x}}_j)$ 得到放射性打分 $\mathcal{S}_j$。
+\item \textbf{统计聚合}\quad 用 mean / top-$k$ / mixture 三种聚合方式得到模型级统计量 $\Lambda$。
+\item \textbf{阈值校准}\quad 在 $\Theta_0$ 上重复步骤 3--5 得到零分布，依经验分位数得到 $\tau_\alpha$，再计算 FPR-校准 TPR、AUC 与 $t$ 统计。
+\end{enumerate}
+
+所有外部基线方法都按完全相同的步骤评估，仅替换步骤 1 的注入算法和步骤 4 的打分函数；这一协议对齐是本工作得以与图像级水印做\emph{有意义对比}的工程基础。
+
+\section{若干边界情形}
+\label{sec:problem-edge}
+
+为使问题定义经得起严格审查，我们把若干边界情形显式列出并给出处理方式。
+
+\textbf{边界 1\;混合训练数据}\quad 对手可能把 $D^\star$ 的水印样本与其他来源图像混合训练。我们的协议把“其他来源”一视同仁地视为干净样本，故 $\rho$ 仍为 $n_{wm}/n_{ft}$；这是合理处理，因为审计员只关心 $D^\star$ 中的水印是否进入模型，不关心训练集其他成分。
+
+\textbf{边界 2\;多次 LoRA 叠加}\quad 对手可能对同一基础模型先后做多次 LoRA 微调。每次微调都会让 $\Delta\theta$ 距离原点更远，使第 \ref{sec:theory-setup} 节的局部线性假设逐步失效。我们的初步预实验（非主线）显示在两次连续微调下 AUC 退化约 0.05；尚未对该情形做大规模评估，不在本文主结论范围内。
+
+\textbf{边界 3\;对抗性数据增强}\quad 对手可能对 $D^\star$ 施加 RandAug 等强增强后再训练，等价于在第 \ref{sec:exp-robust} 节 WAVES 攻击之上再叠加随机扰动。我们的实验已覆盖 19 攻击族，包括随机几何与色彩扰动；额外的 RandAug 强度尚未单独评估，按假设 \ref{ass:theta0} 的覆盖性可期望分布上属于已覆盖范围。
+
+\textbf{边界 4\;非 LoRA 微调}\quad 若对手使用全参数微调或 IP-Adapter / DreamBooth 等其他参数化方式，第 \ref{chap:theory} 章中“偏置等效系数 $\delta\kappa$ 需要重新校准”这一警示同样适用；本文主线只严格论证 LoRA 情形，其他参数化下的延伸列入后续工作。

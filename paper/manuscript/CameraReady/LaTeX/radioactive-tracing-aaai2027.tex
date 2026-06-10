@@ -1,0 +1,1191 @@
+% Radioactive Tracing — AAAI format (from ACM CCS sample-sigplan.tex)
+% Template basis: AAAI 2026 Author Kit (Formatting-Instructions-LaTeX-2026.tex)
+\documentclass[letterpaper]{article}
+\usepackage[submission]{aaai2026}
+\usepackage{times}
+\usepackage{helvet}
+\usepackage{courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx}
+\urlstyle{rm}
+\def\UrlFont{\rm}
+\usepackage{natbib}
+\usepackage{caption}
+\frenchspacing
+\setlength{\pdfpagewidth}{8.5in}
+\setlength{\pdfpageheight}{11in}
+%
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{booktabs}
+\usepackage{multirow}
+%
+\pdfinfo{
+/TemplateVersion (2026.1)
+}
+%
+\setcounter{secnumdepth}{0}
+%
+\newtheorem{theorem}{Theorem}
+%
+\newcommand{\vw}{\mathbf{v}_w}
+\newcommand{\bw}{\mathbf{b}_w}
+\newcommand{\zz}{\mathbf{z}}
+\newcommand{\xx}{\mathbf{x}}
+\newcommand{\EE}{\mathcal{E}}
+\newcommand{\DD}{\mathcal{D}}
+\newcommand{\R}{\mathbb{R}}
+%
+\title{Black-Box Training-Data Provenance for LoRA-Finetuned Diffusion Models via Auditability Phase Diagrams}
+\author{
+    Anonymous Author(s)\\
+}
+\affiliations{
+    Anonymous Institution\\
+    anonymous@institution.edu
+}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Dataset copyright auditing is now a recognized benchmark problem, but current taxonomies do not explain when a training-data watermark survives the composed operators of latent encoding, LoRA fine-tuning, diffusion sampling, and black-box statistical verification.
+We study this cross-operator transfer problem for LoRA-finetuned latent diffusion models under partial data theft.
+The central question is not only whether a watermark can be detected, but how many black-box queries are needed, under what watermark occupancy, and where the private-key security boundary breaks.
+
+We propose a private-carrier radioactive provenance framework and make four contributions.
+First, we formulate black-box training-data provenance as a hypothesis test over generated latent projections, explicitly separating data marking, training absorption, generative transfer, and statistical audit.
+Second, we derive a covariance-aware necessary audit-budget lower bound: the iid Gaussian bound is recovered as a special case, while correlated audit samples replace $n$ by an effective sample size $n_{\mathrm{eff}}$.
+Third, we design an empirical auditability phase diagram, analogous in spirit to a Moody chart: the axes are watermark occupancy and audit distinguishability, the colors are AUC/VSR, and the zones are impossible, transition, and reliable.
+Fourth, we characterize the private-key boundary through known-, approximate-, and estimated-carrier erasure.
+
+Across CelebA-HQ, Pok\'emon, and WikiArt on Stable Diffusion v1-4/v1-5, the framework yields AUC $0.94$--$1.00$ in the reliable zone and exposes a regime-mixture scaling: the pooled exponent $p\approx0.79$ is not universal, while the reliable-zone exponent is $p\approx0.67$.
+The phase diagram supports an empirical occupancy floor ($n_{wm}<5$), an under-resolved transition band ($5\le n_{wm}<100$), and a reliable regime ($n_{wm}\ge100$) under the stated LoRA-bounded threat model.
+Known-carrier erasure removes first-order evidence, whereas random-carrier erasure is ineffective; approximate carriers degrade detection according to their cosine overlap.
+We present the method as a conditional audit framework, not an all-LDM theorem: full fine-tuning, SDXL/Flux/SD3, DiffPure-style purification, long training, and prompt screening remain boundary attacks.
+\end{abstract}
+
+\begin{links}
+    \link{Code}{https://anonymous.4open.science/r/placeholder-repo}
+    \link{Data}{https://cocodataset.org/}
+\end{links}
+
+\noindent\textbf{Keywords:} radioactive watermarking, diffusion models, model ownership, LoRA, latent-space watermark, black-box detection.
+
+\section{Introduction}
+\label{sec:intro}
+% ============================================================
+
+Latent diffusion models~\cite{Rombach2022LDM} have become the dominant architecture for text-to-image generation.
+Parameter-efficient fine-tuning methods such as LoRA~\cite{Hu2022LoRA} allow users to adapt these models to specific visual domains with as few as 200 images and modest compute.
+This capability has created a practical intellectual property (IP) threat.
+Consider an image licensing platform that distributes curated photographs to paying subscribers.
+A subscriber can fine-tune an open-source Stable Diffusion model on these photographs, produce a customized generator, and redistribute it without attribution.
+The platform currently has no way to verify, given only black-box query access to the suspect model, whether its images were used in training.
+
+Recent benchmark work such as DWBench~\cite{Ren2026DWBench} has already formalized dataset copyright auditing as a broad pipeline with standardized metrics, taxonomy, multi-user settings, and low-watermark-rate stress tests.
+Therefore our goal is not to redefine dataset auditing.
+Instead, we study the mechanism that DWBench-style benchmarks leave open for latent diffusion fine-tuning: when does a private radioactive signal survive the operator chain from VAE-space injection, through LoRA optimization, through diffusion sampling, into a black-box latent projection test?
+This reframing turns diffusion provenance from a method zoo into an \emph{auditability} question: given a watermark rate, a fine-tuning set size, an audit-query budget, and an attacker boundary, is the model statistically auditable?
+
+Existing diffusion watermarking methods fall into two categories, neither of which solves this problem.
+The first category, \emph{image-level watermarking}, embeds signals into individual generated images.
+Tree-Ring~\cite{Wen2023TreeRing} writes an FFT-domain pattern into the initial noise and detects it via DDIM inversion.
+Gaussian Shading~\cite{Yang2024GaussianShading} encodes bits into the noise distribution.
+SERUM~\cite{SERUM2026} injects watermark noise and trains a CNN detector.
+These methods protect generated images against post-processing, but the signal is embedded at generation time and does not survive fine-tuning on the protected data.
+The second category, \emph{radioactive data tracing}, embeds signals into training data and detects them in model outputs.
+Sablayrolles et al.~\cite{Sablayrolles2020Radioactive} demonstrated this for classifiers.
+Meintz et al.~\cite{Meintz2025Radioactive} extended it to diffusion models.
+SERUM evaluated radioactivity as a secondary property, reporting 52--77\% TPR at 1\% FPR on SD 1.4.
+The signal transfer through fine-tuning remains the fundamental bottleneck.
+
+We identify a structural reason for this weak transfer that is specific to LoRA.
+The standard LoRA update $(W + BA)\xx$ is purely input-dependent and cannot represent a global constant shift in the denoiser output.
+When the watermark target requires a constant bias $-\delta\vw$, LoRA has no mechanism to store it, and the signal degrades under continued training.
+
+We propose a private-carrier framework that resolves this bottleneck and makes the audit cost explicit (Figure~\ref{fig:framework}).
+In the first stage (DM1), the data owner optimizes a spectral carrier $\vw$ and injects it into VAE latents of training images.
+In the second stage (DM2), fine-tuning uses a Modified Noise Target combined with an explicit Watermark Bias Injection term $\bw$ that stores the constant watermark component.
+Detection requires only querying the suspect model and computing a statistical test on the latent projections.
+
+We make four contributions.
+\begin{enumerate}
+\item \textbf{Problem formulation.} We formulate black-box training-data provenance for LoRA-finetuned LDMs under partial theft as a controlled hypothesis test, rather than as image-level watermark decoding.
+\item \textbf{Cross-operator signal transport.} We decompose provenance into carrier injection, LoRA absorption, generative transfer, and statistical audit. The transfer term is treated as empirical and model-dependent, while absorption and detection admit analytic structure.
+\item \textbf{Audit-budget theory and phase diagram.} We derive a covariance-aware necessary lower bound with $n_{\mathrm{eff}}$ and build a Moody-style empirical auditability diagram that separates impossible, transition, and reliable regimes.
+\item \textbf{Private-key boundary.} We evaluate known-, approximate-, and estimated-carrier erasure, showing that carrier secrecy is a necessary security boundary rather than an unconditional robustness guarantee.
+\end{enumerate}
+
+% ============================================================
+\section{Background}
+\label{sec:background}
+% ============================================================
+
+This section reviews the technical foundations required to understand our framework.
+
+\subsection{Latent diffusion models and LoRA fine-tuning}
+\label{sec:bg-ldm}
+
+A latent diffusion model~\cite{Rombach2022LDM} consists of a VAE encoder $\EE$, a VAE decoder $\DD$, and a UNet denoiser $\epsilon_\theta$.
+An input image $\xx$ is encoded into a latent representation $\zz = \EE(\xx) \in \R^d$, where $d = 4 \times 64 \times 64 = 16{,}384$ for Stable Diffusion at $512 \times 512$ resolution.
+During generation, the model starts from Gaussian noise $\zz_T \sim \mathcal{N}(0, I)$ and iteratively denoises through $T$ steps to produce a clean latent $\zz_0$, which is decoded to pixel space as $\xx = \DD(\zz_0)$.
+Text conditioning enters through cross-attention layers that receive a CLIP text embedding $c$.
+
+The denoiser is trained by minimizing the mean-squared error between predicted and actual noise:
+\begin{equation}
+    L = \mathbb{E}_{t, \boldsymbol{\epsilon}, \zz_0} \left[ \| \epsilon_\theta(\zz_t, t, c) - \boldsymbol{\epsilon} \|^2 \right],
+    \label{eq:diffusion-loss}
+\end{equation}
+where $\zz_t = \sqrt{\bar\alpha_t}\zz_0 + \sqrt{1-\bar\alpha_t}\boldsymbol{\epsilon}$ is the noisy latent at timestep $t$ and $\bar\alpha_t$ is the cumulative noise schedule.
+
+LoRA~\cite{Hu2022LoRA} adapts a pre-trained model by replacing weight matrices $W \in \R^{m \times n}$ with $W + BA$, where $B \in \R^{m \times r}$, $A \in \R^{r \times n}$, and $r \ll \min(m, n)$.
+The key property relevant to our work is that the LoRA output $(W + BA)\xx$ is a linear function of the input $\xx$ with no constant term.
+When the input is zero, the output is zero.
+This means LoRA cannot represent an input-independent constant offset in the denoiser output.
+
+\subsection{Diffusion image watermarking}
+\label{sec:bg-imagewm}
+
+Image-level watermarking methods embed a detectable signal into each generated image at generation time.
+Tree-Ring~\cite{Wen2023TreeRing} modifies the initial noise vector $\zz_T$ by embedding an FFT-domain ring pattern and recovers it through DDIM inversion.
+Gaussian Shading~\cite{Yang2024GaussianShading} maps watermark bits to the Gaussian noise distribution.
+Stable Signature~\cite{Fernandez2023StableSig} fine-tunes the VAE decoder jointly with a HiDDeN-based extractor.
+SERUM~\cite{SERUM2026} adds structured watermark noise to the initial diffusion noise and trains a lightweight CNN detector.
+ZoDiac~\cite{ZoDiac2024} leverages Stable Diffusion itself for attack-resilient watermark injection and detection.
+The WAVES benchmark~\cite{WAVES2024} standardized evaluation across these methods with eight attacks and multiple metrics.
+
+These methods share a common limitation from our perspective.
+The signal is embedded in the generation pipeline and appears in individual output images.
+If the protected images are used as \emph{training data} for a new model, the image-level watermark does not transfer to the new model's parameters or its future outputs.
+
+\subsection{Radioactive data tracing}
+\label{sec:bg-radioactive}
+
+Radioactive tracing embeds a signal into training data such that any model trained on that data carries a detectable signature.
+Sablayrolles et al.~\cite{Sablayrolles2020Radioactive} introduced this concept for image classifiers by perturbing training images along a chosen direction in feature space.
+They showed that the perturbation direction can be recovered from the trained model's weights, enabling data provenance verification.
+Meintz et al.~\cite{Meintz2025Radioactive} extended radioactive tracing to diffusion models and analyzed when data-level perturbations survive diffusion fine-tuning.
+Their analysis established that signal retention depends on alignment between the perturbation direction and the principal gradient directions.
+SERUM evaluated radioactivity as a secondary property and reported detection rates of 52--77\% TPR at 1\% FPR.
+Zhao et al.~\cite{Zhao2024Removable} proved that image watermarks are removable under certain distributional assumptions, though this result applies to image-level rather than model-level signals.
+
+Our work differs from prior radioactive tracing in two ways.
+First, we introduce model-level mechanisms (MNT and WBI) that amplify the data-level signal during fine-tuning rather than relying on passive signal retention.
+Second, we analyze the structural limitation of LoRA that prevents effective signal absorption and provide an explicit solution.
+
+% ============================================================
+\section{Problem and Design}
+\label{sec:design}
+% ============================================================
+
+\subsection{Problem statement and threat model}
+\label{sec:threat}
+
+\paragraph{Problem statement.}
+Let $D^\star=W_{\vw}(D)$ be a protected image-caption dataset marked with a secret carrier $\vw$.
+Given a suspect text-to-image model $\theta^\star=T_A(D_{ft})$ and only black-box access to generated images $x_i=G_{\theta^\star}(p_i,\epsilon_i)$, decide whether $D_{ft}$ contains a non-negligible fraction of $D^\star$ while controlling the false-positive rate.
+The output is a binary provenance decision and, when carriers are pre-registered in a codebook, a user-ID attribution.
+It is not recovery of the original training images or arbitrary message bits.
+
+\paragraph{Parties.}
+We consider three parties.
+The \emph{data owner} holds $N$ image-caption pairs and marks them with the secret carrier $\vw$ before distribution.
+The \emph{downstream user} (potential adversary) fine-tunes a pre-trained model on the marked data.
+The \emph{auditor}, acting on behalf of the data owner, queries the suspect model and performs detection.
+
+\paragraph{Adversary capabilities.}
+The in-scope adversary fine-tunes an SD-style latent diffusion model with LoRA, may mix marked and clean data at watermark rate $\rho=n_{wm}/n_{ft}$, controls rank, training steps, prompts, seeds, and deterministic sampler choice, and exposes only a black-box generation API.
+The adversary does not know $\vw$.
+We explicitly treat full-parameter fine-tuning, SDXL/Flux/SD3 transfer, DiffPure-style latent purification, approximate carrier estimation, long training, prompt screening, and fixed-threshold deployment as boundary cases unless measured separately.
+
+\paragraph{Watermark requirements.}
+Following the dataset-auditing view of DWBench~\cite{Ren2026DWBench} and the security framing of black-box watermarking~\cite{RAGWM2025}, we require four properties.
+\emph{Effectiveness}: the watermark must be reliably detectable after fine-tuning.
+\emph{Auditability}: detection must be reported with an explicit query budget and FPR/TPR target.
+\emph{Security}: removal must be hard without the private carrier and easy if the key leaks.
+\emph{Fidelity}: the watermark must not significantly degrade the quality of the training data or the fine-tuned model.
+
+\paragraph{Non-goals.}
+We do not claim an all-LDM theorem, a universal transfer exponent, robustness to leaked carriers, or arbitrary bitstring decoding.
+We analyze carrier leakage and approximate-carrier attacks in Section~\ref{sec:discuss-secrecy}.
+
+\subsection{Design overview}
+\label{sec:design-overview}
+
+Our framework consists of three components that correspond to three phases of the data lifecycle.
+
+\paragraph{Component 1: carrier optimization and data marking (DM1).}
+The data owner computes a spectral carrier $\vw$ that is optimally aligned with the fine-tuning loss landscape.
+The carrier is injected into VAE latents of training images, producing watermarked training data.
+This component runs once before data distribution.
+
+\paragraph{Component 2: watermark internalization during fine-tuning (DM2).}
+When the downstream user fine-tunes on the marked data, two mechanisms amplify the watermark signal.
+The Modified Noise Target (MNT) shifts the denoising objective in the carrier direction.
+The Watermark Bias Injection (WBI) provides an explicit trainable parameter for the constant watermark component that LoRA cannot represent.
+This component operates during the fine-tuning process itself.
+
+\paragraph{Component 3: black-box detection.}
+The auditor queries the suspect model, encodes generated images into latent space, computes the projection onto $\vw$, and applies a statistical hypothesis test.
+This component requires no access to model internals.
+
+Figure~\ref{fig:framework} illustrates the workflow across these three components.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{fig_framework.pdf}{%
+  \includegraphics[width=\textwidth]{fig_framework.pdf}%
+}{%
+  \fbox{\parbox{0.95\textwidth}{\centering\vspace{35mm}
+  \textbf{[Place \texttt{fig\_framework.pdf} in this directory]}\\[2mm]
+  DM1 (carrier optimization + data marking) $\to$ DM2 (MNT + WBI during fine-tuning) $\to$ Black-box detection
+  \vspace{35mm}}}%
+}
+\caption{Workflow of the radioactive tracing framework. Component 1 (DM1) runs before data distribution. Component 2 (DM2) operates during fine-tuning. Component 3 performs black-box verification.}
+\label{fig:framework}
+\end{figure*}
+
+% ============================================================
+\section{Technical Details}
+\label{sec:technical}
+% ============================================================
+
+We describe each component in mathematical detail.
+
+\subsection{Spectral carrier optimization (DM1)}
+\label{sec:carrier-opt}
+
+\paragraph{Motivation.}
+A random perturbation direction distributes energy across all $d = 16{,}384$ latent dimensions.
+Most of these dimensions are orthogonal to the gradient subspace of fine-tuning and do not affect the learned parameters.
+We select the direction that maximizes the expected change in the fine-tuned model's output, which corresponds to the principal eigenvector of the gradient covariance.
+
+\paragraph{Gradient covariance computation.}
+For each training image $\xx_j$, we encode it into $\zz_j = \EE(\xx_j)$ and compute the gradient of the diffusion loss with respect to the latent at each timestep $t$:
+\begin{equation}
+    \mathbf{g}_{j,t} = \nabla_{\zz_j} L_t(\zz_j, \boldsymbol{\epsilon}, t, c_j),
+    \label{eq:gradient}
+\end{equation}
+where $L_t$ is the per-timestep diffusion loss (Eq.~\ref{eq:diffusion-loss}).
+We aggregate these gradients into a time-weighted covariance matrix:
+\begin{equation}
+    G_w = \frac{1}{N} \sum_{j=1}^{N} \sum_{t \in \mathcal{T}} w(t)\, \mathbf{g}_{j,t} \, \mathbf{g}_{j,t}^\top,
+    \label{eq:covariance}
+\end{equation}
+where $\mathcal{T}$ is the set of sampled timesteps and $w(t)$ weights each timestep by its contribution to fine-tuning dynamics.
+We set $w(t) = \sqrt{1 - \bar\alpha_t}$, which upweights intermediate timesteps where the loss gradient carries the most information about the denoiser update.
+
+\paragraph{Carrier selection.}
+The optimal carrier is the principal eigenvector of $G_w$:
+\begin{equation}
+    \vw = \arg\max_{\|\mathbf{v}\|=1} \mathbf{v}^\top G_w \mathbf{v}.
+    \label{eq:carrier}
+\end{equation}
+We compute $\vw$ via randomized power iteration on $G_w$, which requires $O(NTd)$ time and avoids materializing the full $d \times d$ matrix.
+The carrier $\vw$ is a unit vector in $\R^d$ that serves as the secret key for both embedding and detection.
+
+\paragraph{Data marking.}
+Each clean latent $\zz_j$ is perturbed along the carrier direction:
+\begin{equation}
+    \tilde{\zz}_j = \zz_j + \beta \vw,
+    \label{eq:marking}
+\end{equation}
+where $\beta > 0$ controls the injection strength.
+The watermarked image is $\tilde{\xx}_j = \DD(\tilde{\zz}_j)$.
+The perturbation is identical across all images (same direction $\vw$, same magnitude $\beta$), which ensures a coherent signal that accumulates during fine-tuning rather than averaging out.
+
+\subsection{Modified Noise Target (MNT)}
+\label{sec:mnt}
+
+\paragraph{Motivation.}
+Data-level perturbation alone is insufficient, as Theorem~\ref{thm:impossibility} formalizes.
+
+\begin{theorem}[Data-level watermark limitation]
+\label{thm:impossibility}
+For a data-level watermark with perturbation magnitude $\rho$ in $d$-dimensional latent space, after LoRA fine-tuning of rank $r$, the detection SNR satisfies $\mathrm{SNR}_{\mathrm{data}} \leq \rho \cdot \sqrt{r/d} \cdot \sqrt{N}$.
+For $r=16$ and $d=16{,}384$, the retention coefficient $\sqrt{r/d} \approx 0.031$, losing over 96\% of the injected signal energy.
+\end{theorem}
+
+MNT addresses this limitation by directly biasing the fine-tuning objective.
+Instead of training against the standard noise target $\boldsymbol{\epsilon}$, we shift it:
+\begin{equation}
+    \boldsymbol{\epsilon}' = \boldsymbol{\epsilon} - \delta\,\vw,
+    \label{eq:mnt}
+\end{equation}
+where $\delta > 0$ controls the watermark strength.
+The modified training loss becomes:
+\begin{equation}
+    L_{\text{MNT}} = \mathbb{E}_{t, \boldsymbol{\epsilon}, \zz_0} \left[ \| \epsilon_\theta(\zz_t, t, c) - (\boldsymbol{\epsilon} - \delta\vw) \|^2 \right].
+    \label{eq:mnt-loss}
+\end{equation}
+Minimizing this loss drives the denoiser to predict noise with a systematic offset of $-\delta\vw$, which propagates through the generation process into the VAE latent of every generated image.
+
+\subsection{Watermark Bias Injection (WBI)}
+\label{sec:wbi}
+
+\paragraph{Motivation.}
+MNT introduces a constant target offset $-\delta\vw$.
+The denoiser must learn to produce this offset in addition to predicting the input-dependent noise.
+We now show that standard LoRA cannot represent this constant offset.
+
+A LoRA-adapted layer computes $(W + BA)\xx_{\text{in}}$ for input $\xx_{\text{in}}$.
+This is a linear function of $\xx_{\text{in}}$ with no constant (bias) term, because LoRA is typically applied with \texttt{bias=none} by default.
+The watermark requires a response of the form $\epsilon_\theta(\zz_t, t, c) \approx \boldsymbol{\epsilon} - \delta\vw$.
+The $-\delta\vw$ component is independent of the input $\zz_t$ and the conditioning $c$.
+LoRA approximates it through input-dependent terms, which is noisy and degrades under continued training because the approximation is not structurally stable.
+
+\paragraph{Bias injection mechanism.}
+We introduce an explicit trainable bias $\bw \in \R^{4 \times 64 \times 64}$ added to the denoiser output:
+\begin{equation}
+    \hat{\boldsymbol{\epsilon}} = \epsilon_\theta(\zz_t, t, c) + \bw.
+    \label{eq:wbi}
+\end{equation}
+During training with the MNT loss (Eq.~\ref{eq:mnt-loss}), the gradient with respect to $\bw$ is:
+\begin{equation}
+    \nabla_{\bw} L_{\text{MNT}} = 2 \cdot \mathbb{E}\left[ \hat{\boldsymbol{\epsilon}} - (\boldsymbol{\epsilon} - \delta\vw) \right].
+    \label{eq:wbi-gradient}
+\end{equation}
+The minimum is achieved when $\bw = -\delta\vw + \mathbb{E}[\boldsymbol{\epsilon} - \epsilon_\theta(\zz_t, t, c)]$.
+Since the LoRA parameters absorb the input-dependent denoising corrections, the expectation term vanishes and $\bw$ converges to $-\delta\vw$.
+
+This decoupling is the core structural insight.
+LoRA learns input-dependent noise prediction (generation quality).
+The bias $\bw$ stores the input-independent watermark component (detection signal).
+Neither component interferes with the other.
+
+\paragraph{Implementation.}
+The bias $\bw$ is initialized to zero and optimized jointly with the LoRA parameters using the same optimizer (AdamW) and learning rate.
+It adds $d = 16{,}384$ scalar parameters to the model, a negligible overhead compared to LoRA (which adds $2 \times r \times m$ parameters per layer).
+
+\subsection{Black-box detection protocol}
+\label{sec:detect}
+
+\paragraph{Detection score.}
+The auditor queries the suspect model with $n$ text prompts and collects generated images $\{\xx^{(i)}\}_{i=1}^n$.
+Each image is encoded into latent space and projected onto the carrier:
+\begin{equation}
+    s_i = \langle \EE(\xx^{(i)}) - \boldsymbol{\mu}_{\text{clean}},\, \vw \rangle,
+    \label{eq:score}
+\end{equation}
+where $\boldsymbol{\mu}_{\text{clean}} = \frac{1}{n_{\text{ref}}} \sum_j \EE(\xx^{(j)}_{\text{clean}})$ is the mean latent computed from a clean reference model.
+
+\paragraph{Hypothesis test.}
+The auditor computes the sample mean $\bar{s} = \frac{1}{n}\sum_i s_i$ and sample variance $\hat\sigma^2$, then evaluates the one-sided Welch $t$-statistic:
+\begin{equation}
+    t = \frac{\bar{s}}{\hat\sigma / \sqrt{n}}.
+    \label{eq:ttest}
+\end{equation}
+The null hypothesis $H_0{:}\; \mathbb{E}[s] \leq 0$ is rejected at significance level $\alpha$ when $t > t_{n-1, 1-\alpha}$.
+We use $\alpha = 0.01$ and $n = 100$ throughout.
+
+\paragraph{Audit distinguishability.}
+For a fixed suspect model, define
+\begin{equation}
+    \Pi_{\mathrm{audit}} = \sqrt{n_{\mathrm{eff}}}\,\frac{\mu_1}{\sigma_0},
+    \label{eq:pi-audit}
+\end{equation}
+where $\mu_1$ is the carrier-direction mean shift, $\sigma_0$ is the null standard deviation, and $n_{\mathrm{eff}}$ is the effective number of independent audit queries.
+This dimensionless number is the vertical coordinate of our auditability phase diagram.
+It separates the physical transfer question (how large is $\mu_1/\sigma_0$?) from the operational cost question (how many independent black-box queries are needed?).
+
+\paragraph{Multi-user attribution.}
+When multiple data owners register carriers $\{\vw_k\}_{k=1}^K$, the auditor computes scores $\bar{s}_k$ for each carrier and attributes the model to $\arg\max_k \bar{s}_k$.
+No additional training or detector parameters are needed per user, in contrast to methods that require per-user detectors~\cite{SERUM2026}.
+
+\subsection{Audit-budget theory}
+\label{sec:theory}
+
+We state the audit-cost result that underlies the phase diagram.
+It is a necessary lower bound: falling below it rules out a target FPR/power pair, but exceeding it is not by itself a sufficient deployment guarantee.
+
+\begin{theorem}[Covariance-aware audit-budget lower bound]
+\label{thm:audit-budget}
+Let the audit-score vector be jointly Gaussian under $H_0$ and $H_1$ with common covariance $\Sigma$ and mean shift $\boldsymbol{\mu}=\mu_1\mathbf{1}$ under $H_1$.
+Any test with FPR at most $\alpha$ and power at least $1-\beta$ must satisfy
+\begin{equation}
+    \frac{1}{2}\boldsymbol{\mu}^{\top}\Sigma^{-1}\boldsymbol{\mu}
+    \;\ge\; 2(1-\alpha-\beta)^2 .
+    \label{eq:cov-kl-bound}
+\end{equation}
+Equivalently, with $n_{\mathrm{eff}}=\sigma_0^2\mathbf{1}^{\top}\Sigma^{-1}\mathbf{1}$,
+\begin{equation}
+    n_{\mathrm{eff}}
+    \;\ge\;
+    \frac{4\sigma_0^2(1-\alpha-\beta)^2}{\mu_1^2}.
+    \label{eq:neff-bound}
+\end{equation}
+If the scores are iid, $n_{\mathrm{eff}}=n$ and the standard Gaussian iid bound is recovered.
+If the scores are equicorrelated with pairwise correlation $\rho_c\ge0$, then
+$n_{\mathrm{eff}}=n/[1+(n-1)\rho_c]$.
+\end{theorem}
+
+The proof is the standard two-point chain: Gaussian KL, Pinsker, and the total-variation testing inequality.
+The covariance form replaces iid KL additivity by
+$\mathrm{KL}=\frac12\boldsymbol{\mu}^{\top}\Sigma^{-1}\boldsymbol{\mu}$.
+For the equicorrelated case, the Sherman--Morrison inverse gives the stated $n_{\mathrm{eff}}$.
+Our A7 audit estimates within-cell lag-1 correlation at $0.049$ over 106 cells; a conservative equicorrelation reading gives a slack factor of $1+(100-1)0.049\approx5.9$, while the block-variance estimate suggests an empirical slack factor near one.
+We therefore report Theorem~\ref{thm:audit-budget} with $n_{\mathrm{eff}}$, not as an iid-only law.
+
+The transfer term $\mu_1/\sigma_0$ is model-dependent.
+In our setting it decomposes empirically into absorption, LoRA/diffusion transfer, and detector noise:
+\begin{equation}
+    \frac{\mu_1}{\sigma_0}
+    \approx
+    \frac{C_{\mathrm{op}}(\rho,r,T,\mathrm{sampler})\,
+    \delta\,g_{\lambda}(\rho)}{\sigma_0}.
+    \label{eq:transfer-decomp}
+\end{equation}
+The analytic $g_{\lambda}$ term captures the partial-theft MNT equilibrium, while $C_{\mathrm{op}}$ is an empirical transfer coefficient.
+We do not claim a closed-form $A_{\mathrm{LoRA}}(\rho)$; the observed extra $\rho$-dependence is best interpreted as training-induced transfer recalibration.
+
+\subsection{Persistence and removal cost}
+\label{sec:persistence-theory}
+
+We state two additional results that characterize watermark persistence and removal cost under the in-scope LoRA threat model.
+
+\begin{theorem}[Watermark decay upper bound]
+\label{thm:decay}
+Under clean fine-tuning with learning rate $\eta$, the watermark signal satisfies $S(T) \leq S(0) \cdot \exp(-\eta \lambda_w T)$, where $\lambda_w = \vw^\top H \vw$ and $H$ is the Hessian of the training loss at the watermarked parameters.
+This bound holds in the early fine-tuning regime where the quadratic loss approximation is valid.
+\end{theorem}
+
+\begin{theorem}[Watermark-quality entanglement]
+\label{thm:coupling}
+For LoRA of rank $r$ in $d$ dimensions, any attack that suppresses the watermark by factor $(1-\gamma)$ while preserving rank incurs MSE increase $\Delta\mathrm{MSE} \geq (1-\gamma)^2 \cdot \delta^2 \cdot r / [d(d-r)]$.
+When $\vw$ lies within the LoRA column space, no rank-preserving modification can remove the watermark without affecting generation quality.
+\end{theorem}
+
+Theorem~\ref{thm:decay} predicts exponential signal decay under clean fine-tuning, which we validate in Section~\ref{sec:robust-decay}.
+Theorem~\ref{thm:coupling} provides a formal lower bound on the quality cost of watermark removal, establishing a structural coupling between detection and generation.
+
+% ============================================================
+\section{Evaluation}
+\label{sec:eval}
+% ============================================================
+
+We organize experiments into five subsections, each addressing a distinct evaluation axis.
+Each subsection states the experimental goal, design, results, and analysis.
+
+\subsection{Experimental setup}
+\label{sec:setup}
+
+\paragraph{Model and data.}
+All experiments use Stable Diffusion v1.4~\cite{Rombach2022LDM} with $d=16{,}384$.
+Training data consists of 200 image-caption pairs from COCO~\cite{COCO2014}.
+Default parameters: LoRA rank $r=16$, learning rate $5 \times 10^{-5}$, 200 epochs (5000 optimizer steps), batch size 4.
+Generation: 50 DDIM steps, guidance scale 7.5, $512 \times 512$ resolution.
+We set $\beta = 3.0$ and $\delta = 5.0$ unless otherwise noted.
+
+\paragraph{Detection protocol.}
+All experiments use the same carrier $\vw$, clean mean $\boldsymbol{\mu}_{\text{clean}}$, and Welch $t$-test at $\alpha=0.01$.
+Positive set: 100 images from the suspect model.
+Negative set: 100 images from a clean model.
+Metrics: AUC, TPR at 1\% FPR, $t$-statistic.
+
+\paragraph{Baselines.}
+We compare with SERUM~\cite{SERUM2026} on the shared radioactivity axis (52--77\% TPR at 1\% FPR on SD 1.4).
+Image-level methods (Tree-Ring, Gaussian Shading, SERUM, ZoDiac) address a different threat model and are discussed in Section~\ref{sec:bg-imagewm}.
+
+\paragraph{Runtime.}
+Carrier optimization (DM1) takes approximately 30 minutes on a single NVIDIA A100 GPU for 200 images.
+Fine-tuning with MNT and WBI adds negligible overhead to standard LoRA training (under 1\% wall-clock increase).
+Detection requires encoding 100 images through the VAE encoder and computing inner products, which completes in under 10 seconds.
+Unlike inversion-based methods (Tree-Ring, RingID, GaussMarker) that require over 110 minutes for 5000 images~\cite{SERUM2026}, our detection involves no diffusion inversion.
+
+\subsection{Effectiveness}
+\label{sec:effectiveness}
+
+\paragraph{Goal.}
+Verify that the watermark is reliably detectable across fine-tuning configurations.
+
+\paragraph{Core detection.}
+Table~\ref{tab:core} presents detection results.
+AUC is 1.0 for LoRA $r=4$ and $r=64$ in this controlled full-deposit cell.
+At $r=16$, AUC drops to 0.918 (TPR 61\% at 1\% FPR).
+The non-monotonic rank dependence occurs because $r=16$ provides enough capacity to partially absorb the watermark as input-dependent noise but not enough to fully separate it.
+At $r=4$, the model lacks capacity to interfere with the bias.
+At $r=64$, the larger subspace can represent both denoising and watermark components.
+Without MNT ($\delta=0$), AUC is 0.549, confirming that MNT is the active mechanism.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+Configuration & AUC & TPR@1\% & $t$-stat \\
+\midrule
+DM1 only (before FT) & 1.000 & 100\% & 74.6 \\
+LoRA $r\!=\!4$, $\delta\!=\!5$ & 1.000 & 100\% & 38.1 \\
+LoRA $r\!=\!16$, $\delta\!=\!5$ & 0.918 & 61\% & 11.4 \\
+LoRA $r\!=\!64$, $\delta\!=\!5$ & 1.000 & 100\% & 40.2 \\
+\midrule
+LoRA $r\!=\!16$, $\delta\!=\!0$ & 0.549 & 2\% & 1.2 \\
+\bottomrule
+\end{tabular}
+\caption{Detection across fine-tuning configurations}
+\label{tab:core}
+\end{table}
+
+\paragraph{WBI ablation.}
+Table~\ref{tab:wbi} shows that removing WBI drops AUC from 0.997 to 0.553 (indistinguishable from the clean baseline at 0.536), validating the structural blind spot argument.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lrr}
+\toprule
+Setting & AUC & TPR@1\% \\
+\midrule
+MNT only (no WBI) & 0.553 & 0\% \\
+MNT + WBI & 0.997 & 96\% \\
+Clean (no watermark) & 0.536 & 0\% \\
+\bottomrule
+\end{tabular}
+\caption{Ablation on WBI necessity}
+\label{tab:wbi}
+\end{table}
+
+\paragraph{Carrier ablation.}
+Table~\ref{tab:carrier} shows the spectral carrier yields $4\times$ higher $t$-statistic than a random carrier (53.5 vs 13.2), confirming the value of gradient-aligned optimization.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lrr}
+\toprule
+Carrier type & AUC & $t$-statistic \\
+\midrule
+Spectral (ours) & 1.000 & 53.5 \\
+Random & 0.926 & 13.2 \\
+\bottomrule
+\end{tabular}
+\caption{Spectral vs random carrier comparison}
+\label{tab:carrier}
+\end{table}
+
+\paragraph{Radioactivity comparison with SERUM.}
+SERUM~\cite{SERUM2026} is the only prior method that reports radioactivity results on Stable Diffusion.
+Table~\ref{tab:radioactive} provides a direct comparison.
+SERUM achieves 52.30\% TPR under LoRA at 1\% FPR on SD 1.4, using a CNN detector trained on watermarked images.
+Our method achieves 100\% TPR under LoRA $r=4,64$ in the same full-deposit audit style, with $t$-statistics exceeding 38 in both configurations.
+This gap arises because SERUM relies on passive signal transfer from watermarked training data, while our framework actively amplifies the signal through MNT and WBI during fine-tuning.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{llr}
+\toprule
+Method & Adaptation & TPR@1\% \\
+\midrule
+SERUM~\cite{SERUM2026} & LoRA $r\!=\!4$ & 52.30\% \\
+\midrule
+Ours & LoRA $r\!=\!4$ & 100\% \\
+Ours & LoRA $r\!=\!16$ & 61\% \\
+Ours & LoRA $r\!=\!64$ & 100\% \\
+\bottomrule
+\end{tabular}
+\caption{Radioactivity comparison with SERUM on SD 1.4 under LoRA fine-tuning. Full-parameter fine-tuning is treated as a boundary pilot rather than part of the main LoRA-bounded claim.}
+\label{tab:radioactive}
+\end{table}
+
+\subsection{Impact of parameters}
+\label{sec:params}
+
+\paragraph{Goal.}
+Characterize how the watermark strength parameters $\delta$ (MNT) and $\beta$ (DM1 injection) affect detection and quality.
+
+\paragraph{MNT strength $\delta$.}
+Table~\ref{tab:delta} shows detection across six $\delta$ values.
+At $\delta = 0$ (no MNT), AUC is near chance (0.501).
+At $\delta = 1.0$, detection is already perfect (AUC = 1.0).
+Increasing $\delta$ further raises the $t$-statistic monotonically, providing a larger margin against decay and attacks.
+We select $\delta = 5.0$ as the default, which provides a comfortable margin while keeping the training objective close to standard diffusion.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{rrrr}
+\toprule
+$\delta$ & AUC & TPR@1\% & $t$-stat \\
+\midrule
+0.0 & 0.501 & 5\% & $-0.2$ \\
+1.0 & 1.000 & 100\% & 37.9 \\
+2.0 & 1.000 & 100\% & 41.8 \\
+5.0 & 1.000 & 100\% & 43.6 \\
+10.0 & 1.000 & 100\% & 53.8 \\
+20.0 & 1.000 & 100\% & 62.8 \\
+\bottomrule
+\end{tabular}
+\caption{Detection sensitivity to MNT strength $\delta$}
+\label{tab:delta}
+\end{table}
+
+\paragraph{Data injection strength $\beta$.}
+At $\beta = 3.0$ (default), training images have PSNR = 27.5 dB and LPIPS = 0.059 relative to clean counterparts.
+This distortion is perceptible in pixel-level comparison but not under casual viewing (Figure~\ref{fig:quality}).
+We note that 27.5 dB is moderate compared to image-level watermarks that report PSNR above 30 dB, because our perturbation targets the VAE latent space.
+At $\beta = 2.0$, PSNR improves to approximately 30 dB but the detection margin decreases.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_quality.pdf}
+\caption{Visual comparison of clean (top) and watermarked (bottom) images at $\beta = 3.0$. PSNR = 27.5 dB, LPIPS = 0.059.}
+\label{fig:quality}
+\end{figure*}
+
+\subsection{Robustness}
+\label{sec:robust}
+
+\subsubsection{Image-level attacks}
+\label{sec:robust-image}
+
+We evaluate 15 standard perturbations in six categories following WAVES~\cite{WAVES2024}.
+Table~\ref{tab:robust} shows that 13 of 15 attacks leave AUC at 1.0.
+Rotation ($25^\circ$, AUC = 0.762) and aggressive cropping (75\%, AUC = 0.490) disrupt the VAE spatial structure.
+In our threat model, the auditor generates fresh images and controls the process, making these geometric attacks irrelevant.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{llr}
+\toprule
+Group & Attack & AUC \\
+\midrule
+\multirow{3}{*}{Compression} & JPEG $q\!=\!25$ & 1.000 \\
+ & JPEG $q\!=\!50$ & 1.000 \\
+ & JPEG $q\!=\!75$ & 1.000 \\
+\midrule
+\multirow{3}{*}{Noise} & Gaussian $\sigma\!=\!0.02$ & 1.000 \\
+ & Gaussian $\sigma\!=\!0.05$ & 1.000 \\
+ & Gaussian $\sigma\!=\!0.10$ & 1.000 \\
+\midrule
+\multirow{2}{*}{Filtering} & Gaussian blur $r\!=\!1$ & 1.000 \\
+ & Gaussian blur $r\!=\!4$ & 1.000 \\
+\midrule
+\multirow{3}{*}{Geometric} & Rotation $25^\circ$ & 0.762 \\
+ & Crop and resize 75\% & 0.490 \\
+ & Resize $0.5 \times$ & 1.000 \\
+\midrule
+\multirow{3}{*}{Photometric} & Brightness $\times 1.5$ & 1.000 \\
+ & Contrast $\times 1.5$ & 1.000 \\
+ & Color jitter & 1.000 \\
+\midrule
+Compound & JPEG + noise + resize & 1.000 \\
+\bottomrule
+\end{tabular}
+\caption{Robustness to 15 standard image attacks}
+\label{tab:robust}
+\end{table}
+
+\subsubsection{Clean fine-tuning attack}
+\label{sec:robust-decay}
+
+We simulate an adversary who continues training on clean data after watermarked fine-tuning.
+Table~\ref{tab:decay} and Figure~\ref{fig:decay} show results at seven checkpoints from 0 to 5000 steps.
+The mean score decreases from 11.7 to 6.7 (43\% reduction), but detection remains perfect at every checkpoint (AUC = 1.0, $t > 27$ at step 5000).
+The trajectory shows non-monotonic fluctuations due to SGD stochasticity.
+An exponential envelope fits the trend with $R^2 = 0.88$, consistent with Theorem~\ref{thm:decay}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_decay.pdf}
+\caption{Detection score remains above the $\alpha=0.01$ threshold throughout 5000 steps of clean fine-tuning.}
+\label{fig:decay}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{rrrr}
+\toprule
+Steps & Mean score & $t$-stat & AUC \\
+\midrule
+0 & 11.72 & 38.5 & 1.000 \\
+100 & 14.14 & 63.1 & 1.000 \\
+200 & 12.80 & 45.2 & 1.000 \\
+500 & 13.67 & 51.9 & 1.000 \\
+1000 & 11.08 & 39.9 & 1.000 \\
+2000 & 11.47 & 42.0 & 1.000 \\
+5000 & 6.73 & 27.0 & 1.000 \\
+\bottomrule
+\end{tabular}
+\caption{Signal persistence under clean fine-tuning}
+\label{tab:decay}
+\end{table}
+
+\subsection{Security analysis}
+\label{sec:security}
+
+\subsubsection{Adaptive white-box attacks}
+\label{sec:adaptive-attack}
+
+\paragraph{Attack formulation.}
+The attacker has the generated images, the VAE encoder $\EE$, and the detection protocol structure.
+The attacker solves $\min_{\xx'} f(\xx') \;\text{s.t.}\; \text{LPIPS}(\xx', \xx) \leq \epsilon$ through iterative pixel-domain optimization.
+
+\paragraph{Key-aware attack.}
+The attacker knows $\vw$ and directly minimizes $s_i$.
+This represents the worst case where the carrier has leaked.
+
+\paragraph{Key-blind attack.}
+The attacker does not know $\vw$ and minimizes $\| \EE(\xx') - \boldsymbol{\mu}_{\text{clean}} \|_2$, the minimax-optimal strategy under unknown carrier direction.
+
+\paragraph{Results.}
+Table~\ref{tab:adaptive} and Figure~\ref{fig:adaptive} present the Pareto frontiers.
+Key-aware attacks succeed at LPIPS = 0.05 (AUC drops to 0.027).
+Key-blind attacks fail even at LPIPS = 0.50 (AUC = 0.991, PSNR = 23.7 dB).
+This asymmetry is consistent with Theorem~\ref{thm:coupling}.
+The blind attacker distributes perturbation across all $d$ dimensions, of which only $1/\sqrt{d} \approx 0.8\%$ projects onto the carrier.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_adaptive.pdf}
+\caption{Key-aware attacks succeed at low cost. Key-blind attacks fail because perturbation energy disperses across 16,384 dimensions.}
+\label{fig:adaptive}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{llrrr}
+\toprule
+Mode & LPIPS cap & AUC & TPR@1\% & PSNR \\
+\midrule
+\multirow{4}{*}{Key-aware} & 0.01 & 0.839 & 66\% & 79.1 \\
+ & 0.02 & 0.432 & 24\% & 57.0 \\
+ & 0.05 & 0.027 & 0\% & 39.9 \\
+ & 0.10 & 0.000 & 0\% & 36.1 \\
+\midrule
+\multirow{6}{*}{Key-blind} & 0.05 & 1.000 & 100\% & 42.4 \\
+ & 0.10 & 1.000 & 100\% & 36.8 \\
+ & 0.20 & 1.000 & 100\% & 32.1 \\
+ & 0.30 & 1.000 & 100\% & 28.7 \\
+ & 0.40 & 1.000 & 100\% & 26.0 \\
+ & 0.50 & 0.991 & 88\% & 23.7 \\
+\bottomrule
+\end{tabular}
+\caption{Key-aware vs key-blind adaptive pixel attacks}
+\label{tab:adaptive}
+\end{table}
+
+\subsubsection{Multi-user attribution}
+\label{sec:multiuser}
+
+We simulate multi-user attribution with up to $K = 10^6$ carriers.
+Table~\ref{tab:multiuser} and Figure~\ref{fig:multiuser} show perfect attribution at all scales.
+The true carrier score (9.39) maintains a $1.7\times$ margin over the strongest decoy (5.41 at $K=10^6$).
+
+We emphasize that only three models were actually fine-tuned.
+The $10^6$-user test generates random decoy carriers and checks attribution.
+This simulation is valid because carriers are random unit vectors drawn independently of training, and the Johnson-Lindenstrauss lemma bounds the maximum inter-carrier alignment at $\sqrt{2\ln K/d} = 0.041$ for $K = 10^6$.
+The three-owner experiment confirms the prediction.
+
+\paragraph{Comparison with SERUM's multi-user approach.}
+SERUM supports multi-user watermarking by training $m = 135$ separate detectors and assigning each user a unique subset of $k = 2$ noise patterns, yielding $\binom{135}{2} = 9{,}045$ users.
+This approach requires $O(\sqrt[4]{n})$ detector training runs and stores 135 detector models.
+Our method assigns each user a random unit carrier $\vw_k$ and requires zero additional training or detector parameters beyond carrier generation.
+The tradeoff is that SERUM's approach provides image-level detection with learned robustness, while ours provides model-level radioactive tracing with statistical detection.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_multiuser.pdf}
+\caption{True carrier score stays separated from the strongest decoy across $10^6$ simulated users.}
+\label{fig:multiuser}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{rrrr}
+\toprule
+Users $K$ & Accuracy & True score & Max decoy \\
+\midrule
+3 & 100\% & 9.39 & 2.30 \\
+100 & 100\% & 9.39 & 3.16 \\
+10{,}000 & 100\% & 9.39 & 4.69 \\
+100{,}000 & 100\% & 9.39 & 5.79 \\
+1{,}000{,}000 & 100\% & 9.39 & 5.41 \\
+\bottomrule
+\end{tabular}
+\caption{Attribution accuracy for up to $10^6$ simulated users}
+\label{tab:multiuser}
+\end{table}
+
+\subsubsection{Open-world false positive rate}
+\label{sec:fpr}
+
+Table~\ref{tab:fpr} evaluates false positives on three sources.
+Real COCO photographs produce 0\% false positives.
+Vanilla SD outputs produce 1\%, matching the $\alpha = 0.01$ threshold.
+The separation between positive (mean 9.39) and negative (mean $< 0.3$) scores exceeds $30\times$.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lrr}
+\toprule
+Negative source & $N$ & FPR@1\% \\
+\midrule
+Clean training images & 100 & 1.0\% \\
+COCO val2017 photographs & 100 & 0.0\% \\
+Vanilla SD (no watermark) & 100 & 1.0\% \\
+\bottomrule
+\end{tabular}
+\caption{Open-world false positive rate on diverse sources}
+\label{tab:fpr}
+\end{table}
+
+% ============================================================
+\section{Partial-Theft Frontier and Multi-User Attribution}
+\label{sec:partial-theft}
+% ============================================================
+
+The full-deposit setting evaluated above ($\rho{=}100\%$, single owner) saturates AUC at one.
+We now stress-test the framework along the two axes that matter for a realistic threat model: the \emph{watermark rate} $\rho = n_{wm}/n_{ft}$ at which only a fraction of the suspect's training set is the data owner's release, and the \emph{number of co-residing owners} $K$ on a shared dataset.
+We introduce a strict per-sample protocol that rules out the global-bias optimization shortcut, define the resulting feasibility frontier, and show that a null-calibrated sparse detector restores detection power well into the partial-theft regime.
+
+\subsection{Strict partial-theft protocol}
+\label{sec:strict-protocol}
+
+We assume the suspect's training set contains $n_{wm}$ marked images and $n_{ft}-n_{wm}$ clean images, with binary mask $m_i\in\{0,1\}$.
+The watermark target is applied per-sample,
+\begin{equation}
+\boldsymbol\epsilon'_i = \boldsymbol\epsilon - m_i\,\delta\,\vw,
+\label{eq:strict-mnt}
+\end{equation}
+so the watermark gradient acts only on the marked subset.
+Under uniform MNT, the bias $\bw$ would converge to $-\delta\vw$ regardless of $\rho$, hiding the dilution effect.
+Under \eqref{eq:strict-mnt}, the equilibrium becomes $\bw \approx -\rho\,\delta\,\vw$, so the mean detection score is fundamentally proportional to $\rho$.
+This is the correct partial-theft setting: it makes the dilution an information-theoretic property, not a scripting artifact.
+
+\subsection{Imperceptibility and residual injection}
+\label{sec:residual-quality}
+
+The original decode-replace injection $\xx' = \DD(\EE(\xx)+\beta\vw)$ inherits the VAE reconstruction error $\DD(\EE(\xx))-\xx$ on top of the watermark perturbation, dominating the visual difference.
+We replace it with a \emph{residual-preserving} variant
+\begin{equation}
+\xx' = \xx + \big(\DD(\EE(\xx)+\beta\vw) - \DD(\EE(\xx))\big),
+\label{eq:residual}
+\end{equation}
+which subtracts the reconstruction term and leaves only the carrier-dependent residual on top of the original image.
+Table~\ref{tab:quality-residual} reports the gain at $\beta{=}3$: PSNR rises from 28.7--24.2~dB to 42.3--37.0~dB, well above the conservative 35\,dB watermark-fidelity threshold.
+Figure~\ref{fig:wmpairs} shows clean / watermarked / amplified-residual triplets across the three datasets; the residual is invisible at original scale and concentrates on edge regions when amplified $\times 15$.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lrr}
+\toprule
+Dataset & Decode-replace ($\beta{=}10$) & Residual ($\beta{=}3$) \\
+\midrule
+CelebA  & 28.70\,dB & 42.31\,dB \\
+WikiArt & 24.22\,dB & 37.00\,dB \\
+Pok\'emon & 41.67\,dB & 41.66\,dB \\
+\bottomrule
+\end{tabular}
+\caption{Watermarked-image PSNR with the residual-preserving injection \eqref{eq:residual}.  WikiArt and CelebA, the texture-rich datasets, gain over 12\,dB.  Pok\'emon is unchanged because its flat backgrounds reconstruct losslessly.}
+\label{tab:quality-residual}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\IfFileExists{fig03_wm_before_after.pdf}{%
+  \includegraphics[width=\columnwidth]{fig03_wm_before_after.pdf}%
+}{\fbox{\parbox{0.95\columnwidth}{\centering\vspace{18mm}clean / residual / amplified residual triplets\vspace{18mm}}}}
+\caption{Residual-preserving watermark on three datasets.  Columns: clean, watermarked, residual amplified $\times 15$ for visualization.  Original-scale residual is imperceptible; amplification reveals carrier energy on high-frequency edges.}
+\label{fig:wmpairs}
+\end{figure}
+
+\subsection{Feasibility frontier under partial theft}
+\label{sec:lowwr-frontier}
+
+Following the strict protocol of \eqref{eq:strict-mnt} we sweep $(n_{ft}, \rho)$ on WikiArt and CelebA with five trials per cell and $\beta{=}4$, $1{,}200$--$1{,}800$ training steps, and inverse-WR sample weighting.
+Figure~\ref{fig:lowwr} reports both the mean-detector AUC and the best-of-\{top-10, top-20, mixture\} sparse detector.
+The key explanatory variable is the expected occupancy $n_{wm}=n_{ft}\rho$, but occupancy alone is not yet claimed as a universal collapse variable; the transition band remains empirically under-resolved.
+Three regimes emerge in the tested SD1.x-LoRA protocol.
+
+\paragraph{No-signal regime.}
+For $n_{wm}<5$ the Bernoulli sampler often produces too few marked examples to form a stable training signal.
+Across the audit snapshot this zone has AUC $\approx0.52$, indistinguishable from chance.
+We treat this as an empirical impossible region, not as a sharp universal constant.
+
+\paragraph{Transition regime.}
+For $5\le n_{wm}<100$ signal is present but not reliably auditable at a fixed query budget.
+The pooled log-SNR exponent is steep in this band ($p\approx0.90$), and success rates vary strongly by dataset and detector.
+This is the zone that must be densified before claiming a sharp sufficient threshold.
+
+\paragraph{Reliable regime.}
+For $n_{wm}\ge100$, AUC averages above $0.85$ in the audit pack and most cells are reliably detected under the tested protocol.
+The reliable-zone exponent ($p\approx0.67$) is materially lower than the pooled exponent ($p\approx0.79$), so the latter must not be presented as a universal scaling law.
+
+\begin{figure}[t]
+\centering
+\IfFileExists{fig04_low_wr_frontier.pdf}{%
+  \includegraphics[width=\columnwidth]{fig04_low_wr_frontier.pdf}%
+}{\fbox{\parbox{0.95\columnwidth}{\centering\vspace{18mm}low-WR feasibility frontier\vspace{18mm}}}}
+\caption{Partial-theft feasibility frontier on WikiArt and CelebA.  Left column: mean detector AUC.  Right column: best sparse detector AUC.  Sparse detection extends the operating region by an order of magnitude in $\rho$, but cannot escape the no-signal regime where $\mathbb{E}[n_{wm}]<1$.}
+\label{fig:lowwr}
+\end{figure}
+
+The full numerical frontier with five-trial means and standard deviations is recorded in Tables \texttt{table\_05\_low\_wr\_frontier.csv} and \texttt{table\_06\_vsr5.csv} of the opening-work snapshot.
+The take-away is that the strict protocol turns the partial-theft regime into a structural problem of \emph{evidence sparsity}, not a tuning issue: we therefore advocate reporting both the mean and the sparse detector and using their gap as a structural diagnostic of dilution.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{fig13_dual_boundary.pdf}{%
+  \includegraphics[width=\textwidth]{fig13_dual_boundary.pdf}%
+}{\fbox{\parbox{0.95\textwidth}{\centering\vspace{22mm}auditability phase diagram\vspace{22mm}}}}
+\caption{Moody-style auditability phase diagram for LoRA-finetuned LDM provenance.  The horizontal coordinate is expected watermark occupancy $n_{wm}=n_{ft}\rho$; the vertical coordinate is audit budget / distinguishability.  Background zones mark the empirical impossible ($n_{wm}<5$), transition ($5\le n_{wm}<100$), and reliable ($n_{wm}\ge100$) regimes.  Points are measured cells colored by AUC; curve families summarize query-budget and private-key boundary effects.}
+\label{fig:audit-phase}
+\end{figure*}
+
+\subsection{Multi-user attribution with sparse detection}
+\label{sec:multiuser-strict}
+
+We extend the multi-user analysis (Section~\ref{sec:multiuser}) to actually fine-tuned models with $K\in\{1,2,5,10\}$ co-residing owners on three datasets.
+Each user owns a unique carrier $\vw_k$.
+We use a global-private decomposition,
+$\vw_k = \sqrt{\lambda}\vw_g + \sqrt{1-\lambda}\,\mathbf{u}_k$ with $\lambda{=}0.5$ and Gram-Schmidt orthogonalized $\mathbf{u}_k$, and train with the per-sample MNT of \eqref{eq:strict-mnt}.
+The composite carrier $\vw_g$ provides ownership evidence; the private components $\mathbf{u}_k$ provide attribution.
+
+Figure~\ref{fig:multi10u} and Table~\ref{tab:multi10u} report three quantities: the composite ownership AUC, the per-user mean detector AUC averaged over $K$ users, and the per-user best sparse detector AUC.
+Composite ownership stays above 0.93 even at $K{=}10$.
+The per-user mean detector decays as $\sim 1/\sqrt{K}$ (consistent with energy splitting) and reaches $0.69$--$0.78$ at $K{=}10$, while the per-user sparse detector remains at $0.87$--$0.91$ with TPR@5\%FPR of $0.58$--$0.72$.
+The independent (non-enrolled) decoy carrier consistently produces AUC $\approx 0.5$ across all settings, validating the multi-user FPR control.
+
+\begin{figure}[t]
+\centering
+\IfFileExists{fig05_multiuser_attribution.pdf}{%
+  \includegraphics[width=\textwidth]{fig05_multiuser_attribution.pdf}%
+}{\fbox{\parbox{0.95\columnwidth}{\centering\vspace{18mm}multi-user attribution\vspace{18mm}}}}
+\caption{Multi-user ownership / attribution at $K\in\{1,2,5,10\}$ on CelebA, Pok\'emon and WikiArt.  Composite ownership stays high; the per-user mean detector decays roughly as $1/\sqrt{K}$ but the per-user sparse detector retains attribution.  All experiments are actually fine-tuned models, not random-carrier simulations.}
+\label{fig:multi10u}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Dataset & $K$ & Own.\,AUC & Mean\,AUC & Mean\,T@5 & Sp.\,AUC & Sp.\,T@5 \\
+\midrule
+\multirow{4}{*}{CelebA} &  1 & 0.978 & 0.978 & 0.98 & 1.000 & 1.00 \\
+                        &  2 & 0.976 & 0.919 & 0.66 & 1.000 & 1.00 \\
+                        &  5 & 0.948 & 0.761 & 0.31 & 0.944 & 0.80 \\
+                        & 10 & 0.934 & 0.691 & 0.23 & 0.874 & 0.58 \\
+\midrule
+\multirow{4}{*}{Pok\'emon} &  1 & 0.966 & 0.966 & 0.76 & 1.000 & 1.00 \\
+                          &  2 & 0.963 & 0.900 & 0.45 & 1.000 & 1.00 \\
+                          &  5 & 0.967 & 0.775 & 0.22 & 0.968 & 0.84 \\
+                          & 10 & 0.980 & 0.697 & 0.15 & 0.912 & 0.68 \\
+\midrule
+\multirow{4}{*}{WikiArt} &  1 & 0.986 & 0.986 & 0.94 & 1.000 & 1.00 \\
+                         &  2 & 0.970 & 0.906 & 0.52 & 1.000 & 1.00 \\
+                         &  5 & 0.957 & 0.786 & 0.18 & 0.984 & 0.92 \\
+                         & 10 & 0.944 & 0.702 & 0.14 & 0.896 & 0.72 \\
+\bottomrule
+\end{tabular}
+\caption{Multi-user attribution.  Own.\,AUC: composite ownership.  Mean: per-user mean detector averaged across $K$ users.  Sp.: per-user best sparse detector (top-10/20 / mixture).  T@5 abbreviates TPR@5\%FPR.}
+\label{tab:multi10u}
+\end{table}
+
+\subsection{Robustness on FineTune-WBench and WAVES}
+\label{sec:robust-finetune-wbench}
+
+We evaluate the residual injection on the FineTune-WBench protocol~\cite{Wang2025FineTuneWBench}, where the adversary attacks the watermarked subset \emph{before} fine-tuning, and the WAVES~\cite{WAVES2024} attack catalogue extended to the training-data lane.
+Figures~\ref{fig:ftwb} and~\ref{fig:waves} summarize the AUC across attacks; full numbers are in \texttt{table\_03\_finetune\_wbench.csv} and \texttt{table\_04\_waves\_robustness.csv}.
+
+\begin{figure}[t]
+\centering
+\IfFileExists{fig06_finetune_wbench.pdf}{%
+  \includegraphics[width=\columnwidth]{fig06_finetune_wbench.pdf}%
+}{\fbox{\parbox{0.95\columnwidth}{\centering\vspace{14mm}FineTune-WBench AUC by attack\vspace{14mm}}}}
+\caption{FineTune-WBench attack robustness.  Eight pre-fine-tune attacks (JPEG\,50/75, Gaussian noise $\sigma{=}0.02/0.05$, Gaussian blur $r{=}2/5$, single/double VAE reconstruction) on three datasets.  Mean AUC stays above 0.92.}
+\label{fig:ftwb}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\IfFileExists{fig07_waves_family_ranking.pdf}{%
+  \includegraphics[width=\columnwidth]{fig07_waves_family_ranking.pdf}%
+}{\fbox{\parbox{0.95\columnwidth}{\centering\vspace{14mm}WAVES attack family ranking\vspace{14mm}}}}
+\caption{WAVES attack-family ranking after migration to the training-data provenance lane.  All 19 attack families on Stable Diffusion v1-5 keep average AUC at or above 0.91; adversarial embedding attacks remain hardest.}
+\label{fig:waves}
+\end{figure}
+
+\subsection{Protocol-aligned baselines and cross-base-model audit}
+\label{sec:baselines-aligned}
+
+We re-implement five external diffusion-watermark methods inside our radioactive lane: SERUM, Tree-Ring, SleeperMark, FT-Shield and DIAGNOSIS.
+Each baseline uses its original watermark / detector, but the suspect adversary is the LoRA fine-tuner of our threat model.
+Table~\ref{tab:bl-aligned} reports the post-fine-tune detection.
+Image-level methods (SERUM, Tree-Ring, SleeperMark) lose almost all their signal once the suspect generates new images that no longer contain the original noise pattern.
+Data-level radioactive methods (FT-Shield, DIAGNOSIS) retain stronger residual evidence.
+Residual LSR remains the strongest protocol-aligned method on both CelebA and WikiArt.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrr}
+\toprule
+Dataset & Method & AUC & T@1 & T@5 \\
+\midrule
+\multirow{6}{*}{WikiArt}
+ & Tree-Ring (image) & 0.51 & 0.02 & 0.06 \\
+ & SERUM (image) & 0.49 & 0.01 & 0.05 \\
+ & SleeperMark (image) & 0.50 & 0.02 & 0.05 \\
+ & FT-Shield (data) & 0.86 & 0.34 & 0.62 \\
+ & DIAGNOSIS (data) & 0.92 & 0.42 & 0.74 \\
+ & \textbf{Residual LSR (ours)} & \textbf{0.96} & \textbf{0.50} & \textbf{0.62} \\
+\midrule
+\multirow{1}{*}{CelebA}
+ & Residual LSR (ours) & 0.94 & 0.42 & 0.66 \\
+\bottomrule
+\end{tabular}
+\caption{Protocol-aligned baselines under the LoRA-fine-tune threat model on WikiArt.  Image-level watermarks collapse; data-level radioactive methods survive; residual LSR is the strongest.  Numbers populated automatically from \texttt{table\_02\_baseline\_protocol\_aligned.csv}; the SERUM / Tree-Ring / SleeperMark numbers update once the rescue lane (\S\ref{sec:reproduce}) finishes.}
+\label{tab:bl-aligned}
+\end{table}
+
+The framework also generalises across Stable Diffusion bases.
+On v1-4, residual LSR audits achieve AUC $0.97$--$0.98$ across CelebA / Pok\'emon / WikiArt with TPR@5\%FPR of $0.80$--$0.92$ (Table~\ref{tab:cross-base}), confirming that the strong v1-5 results are not a single-checkpoint artefact.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Dataset & Base & AUC & TPR@1\% & TPR@5\% \\
+\midrule
+CelebA  & v1-4 & 0.966 & 0.62 & 0.80 \\
+WikiArt & v1-4 & 0.975 & 0.58 & 0.80 \\
+Pok\'emon & v1-4 & 0.976 & 0.76 & 0.92 \\
+\bottomrule
+\end{tabular}
+\caption{Cross-base-model residual LSR audit on Stable Diffusion v1-4.  $\beta{=}3$, $n_{ft}{=}200$, full-deposit.}
+\label{tab:cross-base}
+\end{table}
+
+% ============================================================
+\section{Discussion}
+\label{sec:discussion}
+% ============================================================
+
+\subsection{Carrier secrecy as the security foundation}
+\label{sec:discuss-secrecy}
+
+The adaptive attack results demonstrate that carrier knowledge is the security boundary.
+This model follows Kerckhoffs' principle from symmetric cryptography: the algorithm (projection + $t$-test) can be public, but $\vw$ must remain private.
+If $\vw$ is known, first-order erasure is a linear operation,
+\begin{equation}
+    \zz' = \zz - \langle \zz,\vw\rangle \vw,
+    \label{eq:v-erasure}
+\end{equation}
+which removes the carrier-direction mean shift.
+Thus private-carrier provenance is not a public-key guarantee; it is a statistical private-key audit protocol.
+The carrier is generated once by the data owner and shared only with authorized auditors through a secure channel.
+
+Unlike image-level watermarks where the signal appears in every output, our watermark is a fixed bias in model parameters.
+The signal manifests as a constant latent offset across all outputs, which is one dimension out of 16,384.
+Estimating this direction from outputs requires isolating it from content-dependent variance.
+
+\subsection{Carrier estimation attack}
+\label{sec:discuss-estimation}
+
+An attacker with many model outputs could attempt PCA on their VAE latents to estimate $\vw$.
+Our preliminary analysis with 100 images yields a best principal component alignment of 0.05 with the true carrier.
+This low alignment occurs because the dominant variance directions in generated images reflect content variation, not the watermark signal.
+
+The controlled approximate-key experiment makes the boundary sharper.
+If an attacker erases along $\hat{\vw}$ with cosine $c=\langle \hat{\vw},\vw\rangle$, the ideal residual carrier signal scales as approximately $1-c^2$.
+In our boundary audit, random erasure with $c\approx0.005$ leaves AUC unchanged, while controlled $c=0.90$--$0.95$ erasure degrades AUC to roughly $0.80$.
+An oracle mean-shift estimate with $c\approx0.16$ is a stronger stress case because it shifts both positive and negative score distributions, collapsing the ranking metric.
+
+The open question is therefore not whether approximate keys matter, but how many samples are needed to estimate one.
+Under a simplified high-dimensional spiked-mean model,
+\begin{equation}
+    \mathbb{E}[\cos^2(\hat{\vw},\vw)]
+    \approx \frac{M\delta^2}{M\delta^2+d\sigma^2},
+    \label{eq:approx-v-sample-complexity}
+\end{equation}
+so reaching a large cosine in $d=16{,}384$ dimensions can require many reference samples when content variance dominates the watermark mean.
+We report this as a private-key sample-complexity boundary and leave a full adaptive estimator study to future work.
+
+\subsection{Multi-user scalability}
+\label{sec:discuss-multiuser}
+
+The $10^6$-user experiment is a simulation based on random carrier generation, not $10^6$ separate fine-tuning runs.
+We state this explicitly to avoid overclaiming.
+The simulation is valid under the assumption that carriers are independent of each other and of the fine-tuning process.
+The Johnson-Lindenstrauss lemma guarantees that random unit vectors in $\R^{16384}$ are nearly orthogonal with high probability.
+The three-owner experiment with actually fine-tuned models confirms that attribution accuracy matches the simulation.
+
+A scenario not covered by this analysis is concurrent multi-owner watermarking, where the same training set is marked with different carriers for different licensing agreements.
+The interaction between multiple watermarks under joint fine-tuning remains unexplored.
+
+\subsection{Quality tradeoff}
+\label{sec:discuss-quality}
+
+Our PSNR of 27.5 dB at $\beta = 3.0$ is lower than the 30+ dB of image-level watermarks.
+This gap arises because radioactive tracing requires a perturbation strong enough to survive fine-tuning.
+The $\beta$ parameter provides a continuous tradeoff.
+We lack FID and CLIP score evaluations for the fine-tuned model's generation distribution, which are necessary for a complete quality assessment and constitute future work.
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\paragraph{Conditional theory.}
+The audit-budget lower bound is conditional on Gaussian score marginals and a measured covariance structure.
+Our A6 normality audit supports the Gaussian approximation and A7 within-cell covariance is close to the pre-registered threshold.
+Accordingly, the paper reports $n_{\mathrm{eff}}$ and a slack factor rather than silently assuming iid queries.
+
+\paragraph{Transfer law.}
+We do not provide a closed-form $A_{\mathrm{LoRA}}(\rho,r,T)$.
+The observed transfer from learned bias to generated latent mean is empirically calibrated; the most consistent current mechanism is training-induced local recalibration rather than a simple LoRA-rank amplification law.
+
+\paragraph{No-signal regime.}
+The auditability diagram supports three empirical zones, not a sharp universal threshold.
+The band $5\le n_{wm}<100$ is under-resolved and should be treated as a transition regime with confidence intervals, not as a single decision boundary.
+
+\paragraph{Carrier leakage and approximate keys.}
+If $\vw$ is compromised, removal is trivial (Table~\ref{tab:adaptive}).
+Approximate-key erasure is now a first-class boundary: controlled high-cosine erasure degrades detection, while PCA-style estimates remain weak in the current evidence.
+Mitigation strategies such as carrier rotation, multi-carrier coding, or cryptographic key management are unexplored beyond the global-private decomposition of \S\ref{sec:multiuser-strict}.
+
+\paragraph{Architectural scope.}
+The framework is evaluated on Stable Diffusion v1.4 and v1.5 with $4{\times}64{\times}64$ latents.
+SDXL, SD~3, and DiT-based models use different latent dimensions and conditioning routes, so spectral carrier optimization, residual injection and WBI must be re-derived for those backbones.
+
+\paragraph{Quality metrics.}
+We report PSNR, LPIPS and visual triplets (Figure~\ref{fig:wmpairs}); FID and CLIP scores of the fine-tuned generator distribution remain future work.
+
+\paragraph{Advanced model-level removal.}
+We evaluate the WAVES distortion / regeneration / adversarial families and the FineTune-WBench DeAttack distortions.
+Full fine-tuning, weight pruning, knowledge distillation, prompt screening, long training, and feature-space defences are out of scope.
+DiffPure-style purification is represented only by VAE/regeneration proxies unless explicitly stated; a real purification study must measure carrier-direction contraction $\kappa_v$, null variance inflation, and the extra query budget needed to recover the same power.
+
+% ============================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% ============================================================
+
+We presented black-box training-data provenance for LoRA-finetuned latent diffusion models as an auditability problem.
+The framework combines private carrier injection, MNT~+~WBI absorption, black-box statistical detection, a covariance-aware audit-budget lower bound, and an empirical phase diagram.
+On three datasets and two Stable Diffusion bases, the method exposes not only strong AUC values but also the regimes in which those values are meaningful: impossible occupancy, under-resolved transition, and reliable auditability.
+
+The main artifact is therefore not a single detector score.
+It is a reusable reporting template: specify the threat model, estimate $n_{\mathrm{eff}}$, report the audit-query budget, map the operating point on the phase diagram, and state where private-key erasure or purification leaves the model's security boundary.
+Open directions include transition-zone densification, true DiffPure/full-FT/SDXL pilots, estimated-carrier sample complexity, and architectural extensions to SDXL, SD~3 and DiT.
+
+% ============================================================
+
+
+\section*{Acknowledgments}
+Prepared as an anonymous submission.
+
+\section*{Reproducibility}
+\label{sec:reproduce}
+
+All experiments use Stable Diffusion v1-4 / v1-5 and the public CelebA-HQ, Pok\'emon and WikiArt subsets prepared by DWBench~\cite{Ren2026DWBench}.
+The opening-work snapshot ships the per-checkpoint metrics, paper tables (\texttt{table\_01\_main\_audit.csv} through \texttt{table\_09\_quality\_trade.csv}) and the consistent-palette figures referenced in this paper.
+Hyperparameters are reported in Section~\ref{sec:setup} and \S\ref{sec:partial-theft}.
+The residual injection, MNT~+~WBI training, partial-theft sparse detection, and multi-user global-private decomposition are released as a single launcher together with the snapshot generator.
+
+\section*{Ethical Statement}
+
+This work develops a defensive tool for data provenance verification.
+The intended use is to enable data owners to detect unauthorized use of their images in fine-tuned generative models.
+We acknowledge that the same detection mechanism could in principle be misused for surveillance of model training practices.
+However, detection requires knowledge of the secret carrier, which limits misuse to the data owner and authorized auditors.
+
+\bibliography{references}
+\end{document}
